@@ -175,7 +175,7 @@ def install(root: Path, release: Path, snapshot: Path | None, watermark: Path | 
         staging.chmod(0o700)
         # The native and container installations consume the same committed tree.
         unpack(release, workspace)
-        if not (workspace / "docs/CORE_EXTRACTION.md").is_file() or any(
+        if not (workspace / "core_skips_plugin.py").is_file() or any(
             (workspace / name).exists() for name in ("company", "workspaces")
         ):
             raise ValueError("expected a reviewed Core release archive")
