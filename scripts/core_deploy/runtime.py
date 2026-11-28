@@ -261,6 +261,8 @@ def serve(root: Path, release: Path, password: Path, ui: Path, port: int, contai
             "TTROS_BRAIN_ROOT": str(root / "brain"), "TTROS_CORE_PASSWORD_FILE": str(password),
             "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
         }
+        if os.environ.get("TTROS_CORE_PUBLIC_HOST"):
+            env["TTROS_CORE_PUBLIC_HOST"] = os.environ["TTROS_CORE_PUBLIC_HOST"]
         command = [
             sys.executable, "-m", "uvicorn", "gateway:app", "--app-dir", str(workspace / "scripts/core_deploy"),
             "--host", "0.0.0.0" if container else "127.0.0.1", "--port", str(port),

@@ -11,6 +11,8 @@ services:
         target: /data
         bind:
           create_host_path: false
+    environment:
+      TTROS_CORE_PUBLIC_HOST: ${CORE_PUBLIC_HOST:-}
     secrets:
       - core_password
     read_only: true
