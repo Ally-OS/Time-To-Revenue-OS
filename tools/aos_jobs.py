@@ -49,8 +49,10 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -63,6 +65,7 @@ import aos_reminders
 from aos_authority import RESTRICTIONS
 
 JOBS_DIR = Path("queue") / "jobs"
+ISOLATED_MARKER = ".isolated-jobs"
 # Finished: the job will never change again. "needs_input" is the historical final status of a
 # job that ended for missing input before jobs could pause (e.g. AOS-2026-10000); it is never reopened.
 TERMINAL = frozenset({"done", "refused", "failed", "interrupted", "needs_input", "blocked", "cancelled", "uncertain"})
@@ -120,9 +123,20 @@ def _dir(root: Path) -> Path:
     return Path(root) / JOBS_DIR
 
 
+@contextmanager
+def isolated_root():
+    """Fresh fixture store for deterministic acceptance Jobs."""
+    with tempfile.TemporaryDirectory(prefix="ttros-isolated-jobs-") as directory:
+        root = Path(directory)
+        (root / ISOLATED_MARKER).touch(mode=0o600, exist_ok=False)
+        yield root
+
+
 def _path(root: Path, job_id: str) -> Path:
     if not JOB_ID_RE.match(str(job_id or "")):
         raise JobError(f"not a job id: {job_id!r}")
+    if job_id.startswith("AOSTEST-") != (Path(root) / ISOLATED_MARKER).is_file():
+        raise JobError("test and business Job IDs belong to separate Jobs stores")
     return _dir(root) / f"{storage_key(job_id)}.json"
 
 
@@ -163,12 +177,15 @@ def order_key(job):
 
 def list_jobs(root: Path, *, conversation_id: str | None = None, limit: int | None = 20) -> list[dict]:
     jobs = []
+    isolated = (Path(root) / ISOLATED_MARKER).is_file()
     for path in _dir(root).glob("*.json"):
         try:
             job = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(job, dict) or not JOB_ID_RE.fullmatch(str(job.get("id") or "")):
+            continue
+        if job["id"].startswith("AOSTEST-") != isolated:
             continue
         if conversation_id is None or job.get("conversation_id") == conversation_id:
             jobs.append(job)
@@ -219,6 +236,10 @@ def create(root: Path, *, conversation_id: str, topic: str, request: str, execut
         raise JobError("executor must be an M1 agent, Factory build, website change, Website Manager turn or lead magnet draft spec")
     root = Path(root)
     restrictions = _restrictions(restrictions)
+    if (root / ISOLATED_MARKER).is_file() and (
+        executor["kind"] not in {"app_forge", "website_audit"} or chat_id or run_at or automation is not None
+    ):
+        raise JobError("isolated Jobs accept only immediate deterministic audits and App Forge work")
     if executor["kind"] == "reminder" and not aos_authority.reminder_authorized(root, conversation_id, str(chat_id or "")):
         raise JobError("Reminders require the authorized Telegram DM.")
     scheduled_at = None
@@ -374,6 +395,11 @@ def allocation_checkpoint(root: Path, *, minimum: dict[str, str] | None = None) 
 
 def _allocate_id(root: Path) -> str:
     """Called only under allocation.lock. Persist a reservation before publishing a job."""
+    if (root / ISOLATED_MARKER).is_file():
+        while True:
+            job_id = f"AOSTEST-{uuid.uuid4().hex}"
+            if not _path(root, job_id).exists():
+                return job_id
     year = dt.datetime.now(dt.timezone.utc).strftime("%Y")
     state_path = _dir(root) / ".sequence.json"
     years = _read_sequence(state_path)

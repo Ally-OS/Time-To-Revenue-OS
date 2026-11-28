@@ -37,12 +37,13 @@ needs_engine = pytest.mark.skipif(not _engine_installed(), reason="run `app_forg
 
 
 @pytest.fixture
-def root(tmp_path):
+def root():
     """An isolated TTROS root: recipes, fixtures and the registry; its own Jobs store."""
-    shutil.copytree(ROOT / app_forge.RECIPES, tmp_path / app_forge.RECIPES)
-    (tmp_path / "agents/registry.lock.json").write_text((ROOT / "agents/registry.lock.json").read_text())
-    (tmp_path / "agents/packages").mkdir()
-    return tmp_path
+    with aos_jobs.isolated_root() as root:
+        shutil.copytree(ROOT / app_forge.RECIPES, root / app_forge.RECIPES)
+        (root / "agents/registry.lock.json").write_text((ROOT / "agents/registry.lock.json").read_text())
+        (root / "agents/packages").mkdir()
+        yield root
 
 
 def _job(root, kind, action, inputs, key):
