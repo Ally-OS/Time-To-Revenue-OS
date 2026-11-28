@@ -1,0 +1,13 @@
+{
+  "request": "Build the synthetic AF01 equipment-review application named \"Training Equipment Review\" with a public website, customer intake, edited image upload, structured case storage, deterministic processing, a protected administration dashboard, revision approval, PDF generation, test notification receipts, duplicate protection, interruption recovery, customer isolation, Docker Compose, restoration and public SEO acceptance.",
+  "equipment": "Training monitor arm",
+  "notes": "Check whether the mounting plate is present.\nThe fixture cable guide is visible.",
+  "revision": "Fixture review: the mounting plate is visible.\nThe fixture report includes the cable guide.",
+  "second_revision": "Fixture review: the mounting plate and cable guide are visible.",
+  "image": {
+    "width": 96,
+    "height": 64,
+    "base": "#234638",
+    "marker": "#efae58"
+  }
+}

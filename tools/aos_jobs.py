@@ -232,16 +232,17 @@ def create(root: Path, *, conversation_id: str, topic: str, request: str, execut
             (executor.get("kind") == "reminder" and isinstance(executor.get("schedule"), dict)) or
             (executor.get("kind") == "website_manager" and executor.get("action") == "interpret") or
             (executor.get("kind") == "app_forge" and executor.get("action") in ("discover", "assess", "install", "verify")) or
-            (executor.get("kind") == "website_audit" and executor.get("action") in ("accessibility", "technical_seo"))):
+            (executor.get("kind") == "website_audit" and executor.get("action") in ("accessibility", "technical_seo")) or
+            (executor.get("kind") == "application_factory" and executor.get("action") == "assemble_af01")):
         raise JobError("executor must be an M1 agent, Factory build, website change, Website Manager turn or lead magnet draft spec")
     root = Path(root)
     restrictions = _restrictions(restrictions)
     if executor.get("action") == "technical_seo" and (run_at is not None or automation is not None or chat_id):
         raise JobError("technical SEO audits run immediately and deterministically; no schedule, automation or chat origin")
     if (root / ISOLATED_MARKER).is_file() and (
-        executor["kind"] not in {"app_forge", "website_audit"} or chat_id or run_at or automation is not None
+        executor["kind"] not in {"app_forge", "website_audit", "application_factory"} or chat_id or run_at or automation is not None
     ):
-        raise JobError("isolated Jobs accept only immediate deterministic audits and App Forge work")
+        raise JobError("isolated Jobs accept only immediate deterministic audits and Workshop work")
     if executor["kind"] == "reminder" and not aos_authority.reminder_authorized(root, conversation_id, str(chat_id or "")):
         raise JobError("Reminders require the authorized Telegram DM.")
     scheduled_at = None
@@ -651,8 +652,8 @@ def release_problem(root: Path, executor: dict) -> str:
         return ""  # deterministic test-only launch adapter
     if executor.get("kind") == "lead_magnet":
         return ""  # deterministic consent-checked draft adapter; no model package
-    if executor.get("kind") in {"app_forge", "website_audit"}:
-        return ""  # deterministic App Forge evidence and pinned-engine audit; no model package
+    if executor.get("kind") in {"app_forge", "website_audit", "application_factory"}:
+        return ""  # deterministic Workshop assembly, App Forge evidence and pinned-engine audit
     if executor.get("kind") in {"connection_read", "automation_action"}:
         return ""  # scoped deterministic named read; registry grant checked at execution
     if executor.get("kind") == "website_manager":
@@ -1052,7 +1053,7 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
     from aos_agents import executor
 
     deterministic_draft = job["executor"].get("kind") in ("lead_magnet", "product_launch", "connection_read", "automation_action",
-                                                          "app_forge", "website_audit")
+                                                          "app_forge", "website_audit", "application_factory")
     if codex_account is None and modelport is None and not deterministic_draft:
         from aos_codex_policy import AccountPin
 
@@ -1095,6 +1096,9 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
             elif job['executor']['kind'] == 'connection_read':
                 from ttros_connections import run_connection_job
                 result = run_connection_job(root, job)
+            elif job['executor']['kind'] == 'application_factory':
+                from application_factory import assembly
+                result = assembly.run_job(root, job)
             elif job['executor']['kind'] == 'app_forge':
                 import app_forge
                 result = app_forge.run_job(root, job)
@@ -1156,7 +1160,8 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
         if final not in SETTLED:
             final, failure_class, detail = "failed", failure_class or "job_status_unknown", detail or f"unknown status {status!r}"
         structured = {}
-        if final == "done" and (job["executor"].get("david_capability") or job.get("automation_origin")):
+        if final == "done" and (job["executor"].get("david_capability") or job.get("automation_origin")
+                                or job["executor"]["kind"] == "application_factory"):
             from aos_capabilities import compact
 
             structured["output"] = compact({"value": output}, 12000)
