@@ -124,3 +124,19 @@ def test_cli(tmp_path, capsys):
     sys.argv = ['x', str(f), '--technical']
     seo.main()
     assert json.loads(capsys.readouterr().out)['verdict'] == 'pass'
+
+
+@pytest.mark.parametrize('url', ['https://site.example/a/../admin', 'https://site.example/./admin', 'https://site.example/%2e%2e/admin',
+                                 'https://site.example/.%2e/admin', 'https://site.example/admin;x=1', 'https://site.example/a/..;/admin',
+                                 'https://site.example/%2561dmin', 'https://site.example/x\\..\\admin'])
+def test_protected_path_dot_segments_and_parameters_are_refused(url):
+    assert seo.is_protected_path(url.split('site.example', 1)[1])
+    s = snap()
+    s['routes'].append({'url': url, 'target': {'status': 200, 'headers': H, 'html': 'SECRET CUSTOMER RECORD <h1>x</h1>'}})
+    r = seo.run_technical_seo(s)
+    assert r['inspected_paths'] == ['/'] and any(x['url'] == url for x in r['refused'])
+
+
+@pytest.mark.parametrize('path', ['/', '/pricing', '/blog/administration-guide', '/a/../pricing', '/services/review-process', '/about;x=1'])
+def test_public_paths_stay_inspectable(path):
+    assert not seo.is_protected_path(path)

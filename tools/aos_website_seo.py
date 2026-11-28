@@ -366,12 +366,29 @@ MAX_ROUTES = 50
 
 
 def is_protected_path(path):
-    """True for application/customer/admin paths the SEO gate must never inspect or index."""
-    text = unquote(str(path or "")).split("?")[0].split("#")[0].lower()
-    text = re.sub(r"/+", "/", text)
-    if not text.startswith("/"):
-        text = "/" + text
-    return any(text == pre or text.startswith(pre + "/") for pre in PROTECTED_PREFIXES)
+    """True for application/customer/admin paths the SEO gate must never inspect or index.
+
+    The path is judged after repeated percent-decoding, removal of ;parameters and resolution of
+    dot segments, so /a/../admin, /./admin, /%2e%2e/admin and /admin;x are all protected. A
+    candidate is protected when ANY of its raw, decoded or normalised forms is protected.
+    """
+    text = str(path or "").split("?")[0].split("#")[0]
+    forms = {text}
+    for _ in range(3):
+        text = unquote(text)
+        forms.add(text)
+    for form in list(forms):
+        segments = []
+        for part in form.replace("\\", "/").split("/"):
+            part = part.split(";")[0].strip().lower()
+            if part == "..":
+                if segments:
+                    segments.pop()
+            elif part not in ("", "."):
+                segments.append(part)
+        forms.add("/" + "/".join(segments))
+        forms.add(re.sub(r"/+", "/", "/" + form.lower().lstrip("/")))
+    return any(f == pre or f.startswith(pre + "/") for f in forms for pre in PROTECTED_PREFIXES)
 
 
 class _TechMarkup(HTMLParser):
