@@ -76,3 +76,58 @@ The output includes wall time, scanner CPU and peak RSS, allocated capture
 scratch and output bytes. Job-level CPU covers the harness and children. The
 overall footprint includes the two disposable installed binaries. The
 deterministic Jobs invoke zero models. Codex workbench token usage is unavailable.
+
+## Application and recovery acceptance interface
+
+Attach a JSON artifact to the owning Job or store it beside that Job's private
+receipt. Use schema `ttros.security.acceptance.v1` with these fields.
+
+| Field | Evidence |
+| --- | --- |
+| `job_id` | Existing owning Job ID |
+| `revision` and `fixture_sha256` | Exact application commit and digest of the input fixture manifest |
+| `scope` | Opaque installation IDs and tenant or reviewer IDs used in the test |
+| `checks[]` | `case_id`, `expected`, `observed`, `status` (`pass`, `fail`, or `blocked`), and `evidence_sha256` over the redacted assertion evidence |
+| `token_usage` | Measured job usage or `unavailable` |
+
+Keep raw artifacts in the owning lane's private fixture directory. Hash redacted
+evidence after removing credentials, cookies, private paths and private file
+content. Record which check failed when an assertion exits early.
+
+AF01 should include `authentication`, `installation-isolation`, `bounded-image`,
+`hash-and-quarantine`, `stale-approval`, and `transactional-sink`. Confirm that
+both installations start with distinct reviewers and databases, denied actions
+leave the sink unchanged, and approval of the exact revision appears once after
+replay. Include both the valid image and the size or decode rejection.
+
+For a Core recovery drill include `fresh-install`, `backup-consistency`,
+`restore-integrity`, `secrets-reprovisioned`, `installation-isolation`,
+`job-sequence-and-replay`, `upgrade-rollback`, and `outage-signal`.
+Bind the evidence to the snapshot generation and record the requested recovery
+objectives and measured restore duration and data age. Exercise a committed
+SQLite write, an uncommitted control, a durable Job and its dedupe identity.
+If IDs were issued after a snapshot, recovery must preserve or reconcile the
+later allocation high-water mark before processing new Jobs.
+
+## Extended scanner baseline
+
+The existing qualification command accepts repeated `--recipe` selectors. The
+default covers Gitleaks, zizmor, OSV-Scanner and Ruff. When public assessment
+metadata is unavailable, `--verify-pinned` runs only the existing install and
+verify Jobs. Its summary labels the result `pinned_replay_only`. Use an ordinary
+assessment run to establish current provenance and repository advisory checks.
+
+OSV-Scanner reads a fixed synthetic advisory dataset for one PyPI dependency
+and checks its alias, lockfile coverage and incomplete status when the database
+is missing. Ruff runs its Python security rules and verifies a weak hash
+finding and its corrected control. The OSV case does not measure advisory feed
+freshness or exercise other ecosystems. Ruff qualifies only its synthetic
+Python checks.
+
+Run `python3 tools/security_corpus.py NEW_DIRECTORY` to reproduce the matched
+snapshots and evaluator key. The manifest binds four Git revisions for each of
+two variants and four declared repository edges. Expose only the authorized
+snapshot to each scanner. The evaluator key stays in a separate directory with
+owner-only permissions. The static baseline scores eight seeded cases and eight
+controls across the four Forge recipes. The other sixteen matched pairs are
+declarative logic and interface fixtures for a later comparative evaluation.

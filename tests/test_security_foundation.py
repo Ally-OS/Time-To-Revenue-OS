@@ -97,6 +97,8 @@ def test_incomplete_or_absent_evidence_has_no_closure_semantics():
         replace(FINDING, path="../outside")
 
 
+@pytest.mark.skipif(not (ROOT / "company/security").is_dir(),
+                    reason="Company asset inventory is private to the originating installation.")
 def test_inventory_links_existing_catalogs_and_disables_scans():
     inventory = json.loads((ROOT / "company/security/inventory.json").read_text())
     assert inventory["schema"] == "ttros.security.inventory.v1"

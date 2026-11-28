@@ -13,10 +13,11 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import app_forge_release
+import security_baseline
 from app_forge import ForgeError
 from security_observations import Asset, Finding, digest, observation, project
 
@@ -24,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 USAGE = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
 WORKFLOW = ".github/workflows/check.yml"
 SECRET = "settings.txt"
+FIXTURE_PATHS = {"gitleaks": SECRET, "zizmor": WORKFLOW, **security_baseline.PATHS}
 SCAN_LIMIT = 60
 REFERENCE_CHECK = r"""
 import json, pathlib, re
@@ -64,6 +66,8 @@ def _commit(repo, title):
 
 
 def _content(name, vulnerable):
+    if name in security_baseline.PATHS:
+        return security_baseline.content(name, vulnerable)
     if name == "gitleaks":
         # Manufactured sentinel for the default GitHub PAT rule. No issued credential.
         return "fixture_token = " + ("ghp_" + "W7ty1LVZMQKOo91rpp6Y9CZGBheD3FCjL2n7" if vulnerable else "placeholder") + "\n"
@@ -151,7 +155,7 @@ def _findings(name, report, path):
     return results
 
 
-def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=False):
+def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=False, omit_database=False):
     name = "fixture-reference" if reference else spec["recipe"]
     if reference:
         python = Path("/usr/bin/python3")
@@ -168,7 +172,7 @@ def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=F
                  "--report-path=/scratch/report.json", "--exit-code=10"] if name == "gitleaks"
                 else ["/scanner", "--offline", "--no-config", "--format=sarif", "/src"])
         mounts = ["--ro-bind", str(binary), "/scanner"]
-    report = None
+    report = advisory_data = None
     started_at, start = _utc(), time.monotonic()
     with tempfile.TemporaryDirectory(dir=root, prefix="scan-") as temporary:
         work = Path(temporary)
@@ -177,6 +181,10 @@ def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=F
         archive = _git(repo, "archive", revision)
         with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
             tar.extractall(snapshot, filter="data")
+        if name in security_baseline.PATHS:
+            args, extra_mounts, advisory_data = security_baseline.prepare(
+                work, name, path, omit_database=omit_database)
+            mounts += extra_mounts
         metrics = work / "usage"
         output = work / "report"
         failure, code, findings = None, None, []
@@ -190,7 +198,8 @@ def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=F
             except subprocess.TimeoutExpired:
                 failure = "scanner_timeout"
         if failure is None:
-            acceptable = {0} if name == "zizmor" else {0, 10}
+            finding_status = {"ruff": 1, "osv-scanner": 1, "gitleaks": 10, "fixture-reference": 10}
+            acceptable = {0, finding_status.get(name, 0)}
             if code == 124:
                 failure = "scanner_timeout"
             elif code not in acceptable:
@@ -198,7 +207,13 @@ def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=F
             else:
                 report = output.read_bytes()
                 try:
-                    findings = _findings(name, json.loads(report), path)
+                    parsed = json.loads(report)
+                    if name in security_baseline.PATHS:
+                        if name == "osv-scanner" and not advisory_data:
+                            raise ValueError("Offline advisory coverage requires the pinned database.")
+                        findings = security_baseline.findings(name, parsed, path, snapshot)
+                    else:
+                        findings = _findings(name, parsed, path)
                     if name != "zizmor" and bool(findings) != (code != 0):
                         raise ValueError("Exit status differs from report.")
                 except (ValueError, TypeError, KeyError, IndexError):
@@ -216,7 +231,8 @@ def _scan(root, repo, asset, spec, path, revision, job_id, label, *, reference=F
                        rules_sha256=rules, covered=[path] if not failure else [], excluded=["Git history"],
                        status="failed" if failure else "complete", failure=failure, started_at=started_at,
                        finished_at=_utc(), resources=resources, findings=findings,
-                       raw_report_sha256=hashlib.sha256(report).hexdigest() if report else None)
+                       raw_report_sha256=hashlib.sha256(report).hexdigest() if report else None,
+                       advisory_db_sha256=hashlib.sha256(advisory_data).hexdigest() if advisory_data else None)
 
 
 @contextmanager
@@ -231,10 +247,25 @@ def _writer(repo, base):
         yield _git(repo, "rev-parse", "HEAD").decode().strip() == base and not _git(repo, "status", "--porcelain")
 
 
+@contextmanager
+def _writers(revisions):
+    """Hold all fixture checkout fences before allowing a cross-repository edit."""
+    if not revisions:
+        raise ValueError("At least one fixture checkout is required.")
+    roots = {repo.resolve(strict=True): revision for repo, revision in revisions.items()}
+    if len(roots) != len(revisions):
+        raise ValueError("A fixture checkout was specified more than once.")
+    with ExitStack() as stack:
+        acquired = all(stack.enter_context(_writer(repo, roots[repo])) for repo in sorted(roots))
+        yield acquired
+
+
 def acceptance(root, spec, job_id):
-    app_forge_release.binary(root, spec)
     name = spec["recipe"]
-    path = SECRET if name == "gitleaks" else WORKFLOW
+    if name not in FIXTURE_PATHS:
+        raise ForgeError("input_invalid", "The scanner has no registered fixture adapter.")
+    app_forge_release.binary(root, spec)
+    path = FIXTURE_PATHS[name]
     asset = Asset("synthetic-installation", "synthetic-tenant", f"fixture:{name}")
     checks, observations = {}, []
     with tempfile.TemporaryDirectory(dir=root, prefix=f"{name}-repo-") as folder:
@@ -246,8 +277,8 @@ def acceptance(root, spec, job_id):
         base = _commit(repo, "Seeded finding")
         isolation = _prove_isolation(repo)
 
-        def scan(revision, label):
-            row = _scan(root, repo, asset, spec, path, revision, job_id, label)
+        def scan(revision, label, **options):
+            row = _scan(root, repo, asset, spec, path, revision, job_id, label, **options)
             observations.append(row)
             return row
 
@@ -263,7 +294,7 @@ def acceptance(root, spec, job_id):
         fixture.write_text("\n" + _content(name, True))
         moved_sha = _commit(repo, "Shift source location")
         moved = scan(moved_sha, "moved")
-        with _writer(repo, moved_sha) as held:
+        with _writers({repo: moved_sha}) as held:
             with _writer(repo, moved_sha) as contender:
                 checks["one_writer"] = held and not contender
             if not checks["one_writer"]:
@@ -277,6 +308,10 @@ def acceptance(root, spec, job_id):
             fixture.write_text("jobs: [")
             failed = scan(_commit(repo, "Malformed workflow control"), "malformed")
             checks["failed_run_visible"] = failed["status"] == "failed"
+        if name == "osv-scanner":
+            missing = scan(base, "no-advisory-db", omit_database=True)
+            checks["missing_advisory_db_is_incomplete"] = missing["status"] == "failed"
+            checks["advisory_db_bound_to_evidence"] = bool(first["tool"]["advisory_db_sha256"])
 
     observed_ids = [tuple(f["issue_id"] for f in row["findings"]) for row in (first, repeat, moved)]
     checks.update(seeded_detection=len(observed_ids[0]) == 1,
@@ -287,11 +322,43 @@ def acceptance(root, spec, job_id):
                   repaired_control=repaired["status"] == "complete" and not repaired["findings"])
     projection = project(asset, [*observations, first])
     checks["absence_does_not_close"] = len(projection["issues"]) == 1
+    corpus = _static_corpus(root, spec, job_id)
+    checks["static_corpus"] = corpus["false_positives"] == corpus["false_negatives"] == corpus["incomplete"] == 0
     problems = [name for name, ok in checks.items() if not ok]
-    return {"pass": not problems, "problems": problems, "engine": name, "runs": len(observations),
+    return {"pass": not problems, "problems": problems, "engine": name,
+            "runs": len(observations) + len(corpus["observations"]), "static_corpus": corpus,
             "remediation": {"owner_job_id": job_id, "base_revision": moved_sha, "repaired_revision": repaired_sha,
                             "issue_ids": list(projection["issues"])},
             "checks": checks, "isolation": isolation, "observations": observations, "projection": projection}
+
+
+def _static_corpus(root, spec, job_id):
+    from security_corpus import STATIC, freeze
+
+    name = spec["recipe"]
+    with tempfile.TemporaryDirectory(dir=root, prefix="evaluation-") as folder:
+        targets = Path(folder) / "corpus"
+        manifest = freeze(targets)
+        results = {"manifest_sha256": digest(manifest), "true_positives": 0, "true_negatives": 0,
+                   "false_positives": 0, "false_negatives": 0, "incomplete": 0, "observations": []}
+        for repo, path, tool, rule, anchor in STATIC:
+            if tool != name:
+                continue
+            asset = Asset("fixture-installation", "fixture-a", f"fixture:{repo}")
+            for variant, revisions in manifest["revisions"].items():
+                row = _scan(root, targets / variant / repo, asset, spec, path, revisions[repo],
+                            job_id, f"corpus/{variant}/{repo}")
+                results["observations"].append(row)
+                if row["status"] != "complete":
+                    results["incomplete"] += 1
+                    continue
+                found = {(item["rule"], item["path"], item["anchor"]) for item in row["findings"]}
+                expected = {(rule, path, anchor)} if variant == "seeded" else set()
+                results["true_positives"] += len(found & expected)
+                results["false_positives"] += len(found - expected)
+                results["false_negatives"] += len(expected - found)
+                results["true_negatives"] += int(not found and not expected)
+    return results
 
 
 def _cpu():
@@ -299,22 +366,24 @@ def _cpu():
     return [sum(getattr(row, key) for row in usage) for key in ("ru_utime", "ru_stime")]
 
 
-def qualify(destination):
-    """Run assessed, installed and verified recipes through the normal Jobs executor."""
+def qualify(destination, names=tuple(FIXTURE_PATHS), *, verify_pinned=False):
+    """Run selected recipes through the normal Jobs executor."""
     import aos_jobs
     import app_forge
 
     destination.mkdir(mode=0o700, parents=False, exist_ok=False)
     started_at, start = _utc(), time.monotonic()
     summary = {"started_at": started_at, "token_usage": USAGE, "workbench_token_usage": "unavailable", "recipes": {}}
+    stages_to_run = ("install", "verify") if verify_pinned else ("assess", "install", "verify")
+    summary["assessment"] = "pinned_replay_only" if verify_pinned else "public_metadata"
     with aos_jobs.isolated_root() as root:
         folder = root / app_forge.RECIPES
         folder.mkdir(parents=True)
-        for name in ("gitleaks", "zizmor"):
+        for name in dict.fromkeys(names):
             recipe = f"{name}.recipe.json"
             shutil.copyfile(ROOT / app_forge.RECIPES / recipe, folder / recipe)
             stages = summary["recipes"][name] = []
-            for stage in ("assess", "install", "verify"):
+            for stage in stages_to_run:
                 stamp, clock, cpu = _utc(), time.monotonic(), _cpu()
                 job, created = app_forge.submit(root, stage, {"recipe": name}, f"security-qualification/{name}/{stage}")
                 end_cpu = _cpu()
@@ -339,7 +408,7 @@ def qualify(destination):
                 if stage == "verify":
                     replay, created = app_forge.submit(root, stage, {"recipe": name}, f"security-qualification/{name}/{stage}")
                     entry["same_job_on_replay"] = not created and replay["id"] == job["id"]
-        summary["pass"] = all(len(stages) == 3 and stages[-1]["status"] == "done"
+        summary["pass"] = bool(summary["recipes"]) and all(len(stages) == len(stages_to_run) and stages[-1]["status"] == "done"
                               and stages[-1]["same_job_on_replay"]
                               for stages in summary["recipes"].values())
         summary["finished_at"] = _utc()
@@ -355,6 +424,10 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="New directory for private acceptance receipts")
-    result = qualify(parser.parse_args().destination)
+    parser.add_argument("--recipe", choices=FIXTURE_PATHS, action="append", help="Qualify a selected scanner")
+    parser.add_argument("--verify-pinned", action="store_true",
+                        help="Replay pinned install and verification during a public-metadata outage")
+    args = parser.parse_args()
+    result = qualify(args.destination, args.recipe or tuple(FIXTURE_PATHS), verify_pinned=args.verify_pinned)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result["pass"] else 1)

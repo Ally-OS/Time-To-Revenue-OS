@@ -1,0 +1,38 @@
+{
+  "recipe": "ruff",
+  "owner": "engineering",
+  "requirement": "Offline Python security-rule analysis of synthetic committed Python source",
+  "source": {
+    "repository": "astral-sh/ruff",
+    "tag": "0.17.6",
+    "commit": "a7ba68b4919e56b6af949a42b2da38fe4eec67a9"
+  },
+  "package": {
+    "ecosystem": "github-release",
+    "name": "ruff",
+    "version": "0.17.6",
+    "integrity": "sha256:94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3",
+    "asset": "ruff-x86_64-unknown-linux-gnu.tar.gz",
+    "max_bytes": 11000000,
+    "tarball": "https://github.com/astral-sh/ruff/releases/download/0.17.6/ruff-x86_64-unknown-linux-gnu.tar.gz",
+    "format": "tar.gz",
+    "member": "ruff-x86_64-unknown-linux-gnu/ruff"
+  },
+  "files": {
+    "ruff": "8fb6a01bcc4c3e610aeb445642d4dbd928889bb0aee66aad50bbf9606414757d"
+  },
+  "license": {
+    "spdx": "MIT",
+    "bundled": [],
+    "obligations": [
+      "Preserve upstream notices if redistributing."
+    ]
+  },
+  "reviewed_repository_advisories": {},
+  "integration": {
+    "verify": "security_qualification.acceptance",
+    "boundary": "Synthetic Linux x86_64 fixture Jobs only.",
+    "rollback": "Discard the isolated store and its binaries."
+  },
+  "limits": "One offline scan at a time, at most two CPU cores, 2 GiB resident memory and 60 seconds per scan."
+}

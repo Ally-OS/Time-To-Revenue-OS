@@ -82,13 +82,22 @@ def install(root, spec):
     except WebError as exc:
         raise ForgeError("source_unavailable", str(exc)) from None
     if f"sha256:{_digest(data)}" != package["integrity"]:
-        raise ForgeError("integrity_mismatch", "Release archive differs from the pinned published digest.")
+        raise ForgeError("integrity_mismatch", "Release artifact differs from the pinned published digest.")
     name = spec["recipe"]
-    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
-        member = archive.getmember(name)
-        if not member.isfile() or member.size > 32 * 1024**2:
-            raise ForgeError("integrity_mismatch", "Pinned scanner member is not a bounded regular file.")
-        body = archive.extractfile(member).read()
+    release_format = package.get("format", "tar.gz")
+    if release_format == "binary":
+        body = data
+    elif release_format == "tar.gz":
+        try:
+            with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+                member = archive.getmember(package.get("member", name))
+                if not member.isfile() or member.size > 32 * 1024**2:
+                    raise ForgeError("integrity_mismatch", "Pinned scanner member is not a bounded regular file.")
+                body = archive.extractfile(member).read()
+        except (tarfile.TarError, KeyError, EOFError):
+            raise ForgeError("integrity_mismatch", "Pinned scanner member is absent or malformed.") from None
+    else:
+        raise ForgeError("input_invalid", "Unsupported scanner release format.")
     if _digest(body) != spec["files"][name]:
         raise ForgeError("integrity_mismatch", "Extracted scanner differs from the pinned binary digest.")
     path = Path(root) / "forge-cache" / name
