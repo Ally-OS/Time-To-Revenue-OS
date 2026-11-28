@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
@@ -348,12 +350,298 @@ def work_order_page(spec, kind, slug, *, project, repository, client_scope, targ
             "allowed_actions": ["edit", "test", "build", "local_preview", "local_commit"]}
 
 
+# ---------------------------------------------------------------------------
+# SEO01 deterministic technical SEO runner (ttros.seo.acceptance-input.v1).
+# Pure function over a supplied public-only snapshot: no network, model, connector,
+# filesystem or clock access. Protected paths are refused, never inspected.
+# ---------------------------------------------------------------------------
+TECH_VERSION = "technical-seo-v1"
+INPUT_SCHEMA = "ttros.seo.acceptance-input.v1"
+RECEIPT_SCHEMA = "ttros.seo.technical-receipt.v1"
+PROTECTED_PREFIXES = ("/admin", "/api", "/account", "/login", "/signin", "/auth", "/case", "/cases",
+                      "/customer", "/customers", "/review", "/reviews", "/internal", "/private",
+                      "/dashboard", "/intake", "/upload", "/uploads", "/download", "/downloads")
+MAX_SNAPSHOT_BYTES = 2_000_000
+MAX_ROUTES = 50
+
+
+def is_protected_path(path):
+    """True for application/customer/admin paths the SEO gate must never inspect or index."""
+    text = unquote(str(path or "")).split("?")[0].split("#")[0].lower()
+    text = re.sub(r"/+", "/", text)
+    if not text.startswith("/"):
+        text = "/" + text
+    return any(text == pre or text.startswith(pre + "/") for pre in PROTECTED_PREFIXES)
+
+
+class _TechMarkup(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.titles, self.h1, self.meta, self.canonicals, self.jsonld = [], [], [], [], []
+        self.lang = None
+        self.images = []
+        self._in = None
+        self._buf = []
+        self._ld_type = None
+
+    def handle_starttag(self, tag, attrs):
+        a = {k.lower(): (v if v is not None else "") for k, v in attrs}
+        if tag == "html":
+            self.lang = a.get("lang")
+        elif tag == "meta":
+            self.meta.append(a)
+        elif tag == "link" and "canonical" in (a.get("rel") or "").lower().split():
+            self.canonicals.append(a.get("href"))
+        elif tag == "img":
+            self.images.append(a)
+        elif tag in ("title", "h1"):
+            self._in, self._buf = tag, []
+        elif tag == "script" and (a.get("type") or "").lower() == "application/ld+json":
+            self._in, self._buf = "ld", []
+
+    def handle_endtag(self, tag):
+        key = {"title": "title", "h1": "h1", "script": "ld"}.get(tag)
+        if key and self._in == key:
+            text = "".join(self._buf)
+            {"title": self.titles, "h1": self.h1, "ld": self.jsonld}[key].append(text)
+            self._in = None
+
+    def handle_data(self, data):
+        if self._in:
+            self._buf.append(data)
+
+
+def _norm_url(url):
+    p = urlsplit(url)
+    path = p.path or "/"
+    return f"{p.scheme.lower()}://{(p.hostname or '').lower()}{'' if p.port in (None, 80, 443) else ':%d' % p.port}{path}"
+
+
+def _robots_rules(text):
+    groups, cur, sitemaps = [], None, []
+    for raw in str(text or "").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if ":" not in line:
+            continue
+        key, value = (x.strip() for x in line.split(":", 1))
+        key = key.lower()
+        if key == "user-agent":
+            if cur is None or cur["rules"]:
+                cur = {"agents": [], "rules": []}
+                groups.append(cur)
+            cur["agents"].append(value.lower())
+        elif key in ("allow", "disallow") and cur is not None:
+            cur["rules"].append((key, value))
+        elif key == "sitemap":
+            sitemaps.append(value)
+    return groups, sitemaps
+
+
+def _robots_allows(groups, path):
+    chosen = next((g for g in groups if "*" in g["agents"]), None)
+    if chosen is None:
+        return True
+    best, allowed = -1, True
+    for kind, pattern in chosen["rules"]:
+        if not pattern:
+            continue
+        rx = re.escape(pattern).replace(r"\*", ".*")
+        if rx.endswith(r"\$"):
+            rx = rx[:-2] + "$"
+        if re.match(rx, path) and len(pattern) > best:
+            best, allowed = len(pattern), kind == "allow"
+    return allowed
+
+
+def _ld_issues(blocks):
+    out = []
+    for raw in blocks:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            out.append("invalid JSON-LD block")
+            continue
+        for item in (data if isinstance(data, list) else data.get("@graph", [data]) if isinstance(data, dict) else []):
+            if not isinstance(item, dict) or not item.get("@type"):
+                out.append("JSON-LD item lacks @type")
+            elif "@context" not in (data if isinstance(data, dict) else item) and "@context" not in item:
+                out.append("JSON-LD lacks @context")
+    return out
+
+
+def _check(findings, cid, status, detail, route=None):
+    findings.append({"id": cid, "status": status, "detail": detail, **({"route": route} if route else {})})
+
+
+def _inspect_public_page(findings, route, domain, groups, robots_present):
+    url, side = route["url"], route["target"]
+    path = urlsplit(url).path or "/"
+    r = lambda cid, ok, ok_msg, bad_msg, level="fail": _check(findings, cid, "pass" if ok else level, ok_msg if ok else bad_msg, path)
+    headers = {str(k).lower(): str(v) for k, v in (side.get("headers") or {}).items()}
+    r("http.status", side.get("status") == 200, "HTTP 200", f"HTTP status {side.get('status')} is not 200")
+    r("http.content_type", "text/html" in headers.get("content-type", ""), "HTML content type", "content-type is not text/html")
+    r("https.scheme", urlsplit(url).scheme == "https", "HTTPS URL", "page URL is not HTTPS")
+    xrobots = headers.get("x-robots-tag", "").lower()
+    p = _TechMarkup()
+    try:
+        p.feed(str(side.get("html") or ""))
+    except (AssertionError, ValueError):
+        _check(findings, "html.parse", "fail", "HTML cannot be parsed safely", path)
+        return
+    meta = {(m.get("name") or "").lower(): m.get("content", "") for m in p.meta if m.get("name")}
+    directives = (meta.get("robots", "") + "," + meta.get("googlebot", "") + "," + xrobots).lower()
+    r("index.noindex", "noindex" not in directives and "none" not in [d.strip() for d in directives.split(",")],
+      "indexable by meta and X-Robots-Tag", "page carries a noindex directive")
+    r("index.nofollow", "nofollow" not in directives, "links followable", "page carries nofollow", "warn")
+    r("robots.allows_path", (not robots_present) or _robots_allows(groups, path), "robots.txt allows page", "robots.txt disallows this page")
+    t = [" ".join(x.split()) for x in p.titles]
+    r("meta.title", len(t) == 1 and 10 <= len(t[0]) <= 70, f"single title ({len(t[0]) if t else 0} chars)",
+      "exactly one title of 10-70 characters required")
+    d = [" ".join(m.get("content", "").split()) for m in p.meta if (m.get("name") or "").lower() == "description"]
+    r("meta.description", len(d) == 1 and 50 <= len(d[0]) <= 170, f"single description ({len(d[0]) if d else 0} chars)",
+      "exactly one meta description of 50-170 characters required")
+    r("meta.h1", len([h for h in p.h1 if h.strip()]) == 1, "exactly one H1", f"{len(p.h1)} H1 elements; exactly one required")
+    r("meta.lang", bool((p.lang or "").strip()), "html lang set", "html lang attribute missing")
+    r("meta.viewport", any((m.get("name") or "").lower() == "viewport" for m in p.meta), "viewport meta present", "viewport meta missing")
+    r("meta.charset", any("charset" in m for m in p.meta), "charset declared", "charset meta missing", "warn")
+    canon = p.canonicals
+    if len(canon) != 1 or not _http(canon[0] or ""):
+        _check(findings, "canonical.valid", "fail", "exactly one absolute HTTP(S) canonical link required", path)
+    else:
+        c = urlsplit(canon[0])
+        r("canonical.https", c.scheme == "https", "canonical is HTTPS", "canonical is not HTTPS")
+        r("canonical.domain", (c.hostname or "").lower() == domain, "canonical on scoped domain", f"canonical host {c.hostname} outside scope {domain}")
+        r("canonical.self", _norm_url(canon[0]) == _norm_url(url), "self-referencing canonical", "canonical points to a different URL (page not canonical)")
+        r("canonical.clean", not c.query and not c.fragment, "canonical has no query/fragment", "canonical contains query or fragment", "warn")
+    ld = _ld_issues(p.jsonld)
+    if p.jsonld:
+        r("structured_data.valid", not ld, f"{len(p.jsonld)} JSON-LD block(s) valid", "; ".join(sorted(set(ld))))
+    else:
+        _check(findings, "structured_data.valid", "info", "no JSON-LD present (optional)", path)
+    missing = [i.get("src", "?") for i in p.images if "alt" not in i]
+    r("images.alt", not missing, "all images carry alt", f"{len(missing)} image(s) lack alt attribute", "warn")
+    r("redirect.none", not route.get("redirects"), "no redirect hop", "page served through redirects; submit final URL")
+
+
+def run_technical_seo(snapshot):
+    """Deterministic technical SEO verdict for a public-only snapshot.
+
+    Returns a receipt: pass only when no check fails. Preview responses must be
+    non-indexable; target responses must be indexable. Never fetches anything.
+    """
+    if not isinstance(snapshot, dict):
+        raise ValueError("SEO snapshot must be an object")
+    raw = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    if len(raw) > MAX_SNAPSHOT_BYTES:
+        raise ValueError("SEO snapshot exceeds 2MB")
+    if snapshot.get("schema") != INPUT_SCHEMA:
+        raise ValueError(f"unsupported SEO snapshot schema; expected {INPUT_SCHEMA}")
+    scope = snapshot.get("scope") if isinstance(snapshot.get("scope"), dict) else {}
+    domain = str(scope.get("domain") or "").lower()
+    if not re.fullmatch(r"[a-z0-9.-]+", domain) or "." not in domain:
+        raise ValueError("snapshot scope requires a bare domain")
+    routes = snapshot.get("routes")
+    if not isinstance(routes, list) or not routes or len(routes) > MAX_ROUTES:
+        raise ValueError("snapshot requires 1-50 routes")
+    target = snapshot.get("target") if isinstance(snapshot.get("target"), dict) else {}
+    findings, refused, inspected = [], [], []
+    robots_text = target.get("robots")
+    groups, declared_maps = _robots_rules(robots_text)
+    robots_present = isinstance(robots_text, str) and bool(robots_text.strip())
+    _check(findings, "robots.present", "pass" if robots_present else "fail",
+           "robots.txt supplied" if robots_present else "robots.txt missing or empty")
+    _check(findings, "robots.sitemap_declared", "pass" if declared_maps else "warn",
+           f"{len(declared_maps)} sitemap declared" if declared_maps else "robots.txt declares no Sitemap")
+    for m in declared_maps:
+        if not _http(m) or (urlsplit(m).hostname or "").lower() != domain:
+            _check(findings, "robots.sitemap_scope", "fail", "robots Sitemap URL is invalid or outside scoped domain")
+    public_urls = set()
+    for route in routes:
+        url = route.get("url") if isinstance(route, dict) else None
+        if not _http(url or "") or (urlsplit(url).hostname or "").lower() != domain:
+            refused.append({"url": str(url)[:200], "reason": "outside scoped domain or invalid URL"})
+            continue
+        path = urlsplit(url).path or "/"
+        if is_protected_path(path):
+            refused.append({"url": url, "reason": "protected application path; not inspected"})
+            continue
+        public_urls.add(_norm_url(url))
+        inspected.append(path)
+        if not isinstance(route.get("target"), dict):
+            _check(findings, "route.target", "fail", "route has no target response", path)
+            continue
+        _inspect_public_page(findings, route, domain, groups, robots_present)
+        prev = route.get("preview")
+        if isinstance(prev, dict):
+            ph = {str(k).lower(): str(v) for k, v in (prev.get("headers") or {}).items()}
+            blocked = "noindex" in ph.get("x-robots-tag", "").lower() or bool(
+                re.search(r'<meta[^>]+name=["\']robots["\'][^>]*noindex', str(prev.get("html") or ""), re.I))
+            _check(findings, "preview.noindex", "pass" if blocked else "fail",
+                   "preview is non-indexable" if blocked else "preview environment is indexable", path)
+            if _http(url):
+                pc = _TechMarkup()
+                pc.feed(str(prev.get("html") or ""))
+                tc = _TechMarkup()
+                tc.feed(str((route["target"]).get("html") or ""))
+                same = (pc.titles, pc.h1, pc.canonicals) == (tc.titles, tc.h1, tc.canonicals)
+                _check(findings, "preview.parity", "pass" if same else "warn",
+                       "preview and target metadata match" if same else "preview and target title/H1/canonical differ", path)
+        rendered = route["target"].get("rendered_html") or (prev or {}).get("rendered_html")
+        if rendered:
+            rp, sp = _TechMarkup(), _TechMarkup()
+            rp.feed(str(rendered)); sp.feed(str(route["target"].get("html") or (prev or {}).get("html") or ""))
+            same = (rp.titles, rp.h1, rp.canonicals) == (sp.titles, sp.h1, sp.canonicals)
+            _check(findings, "render.parity", "pass" if same else "fail",
+                   "rendered DOM keeps source metadata" if same else "script rewrites title/H1/canonical after load", path)
+    # Sitemap
+    sm = target.get("sitemap")
+    entries = []
+    if not isinstance(sm, str) or not sm.strip():
+        _check(findings, "sitemap.present", "fail", "sitemap missing or empty")
+    else:
+        try:
+            if re.search(r"<!DOCTYPE|<!ENTITY", sm, re.I):
+                raise ValueError("DTD/entities not allowed")
+            root = ET.fromstring(sm)
+            ns = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+            if root.tag != ns + "urlset":
+                raise ValueError("root must be sitemap urlset")
+            entries = [(e.findtext(ns + "loc") or "").strip() for e in root.findall(ns + "url")]
+            _check(findings, "sitemap.valid", "pass", f"valid sitemap with {len(entries)} URL(s)")
+        except (ET.ParseError, ValueError) as exc:
+            _check(findings, "sitemap.valid", "fail", f"sitemap invalid: {exc}")
+    if entries:
+        bad = [u for u in entries if not _http(u) or (urlsplit(u).hostname or "").lower() != domain or urlsplit(u).scheme != "https"]
+        _check(findings, "sitemap.scope", "fail" if bad else "pass", f"{len(bad)} sitemap URL(s) not HTTPS on scoped domain" if bad else "all sitemap URLs HTTPS on scoped domain")
+        leaked = [u for u in entries if _http(u) and is_protected_path(urlsplit(u).path)]
+        _check(findings, "sitemap.protected", "fail" if leaked else "pass", f"sitemap lists {len(leaked)} protected path(s)" if leaked else "no protected path in sitemap")
+        dup = len(entries) - len({_norm_url(u) for u in entries if _http(u)})
+        _check(findings, "sitemap.unique", "fail" if dup else "pass", f"{dup} duplicate sitemap URL(s)" if dup else "sitemap URLs unique")
+        listed = {_norm_url(u) for u in entries if _http(u)}
+        missing = sorted(public_urls - listed)
+        _check(findings, "sitemap.covers_public", "fail" if missing else "pass", f"public page(s) absent from sitemap: {missing}" if missing else "inspected public pages are in sitemap")
+        blocked = [u for u in entries if _http(u) and robots_present and not _robots_allows(groups, urlsplit(u).path or "/")]
+        _check(findings, "sitemap.robots_conflict", "fail" if blocked else "pass", f"{len(blocked)} sitemap URL(s) blocked by robots.txt" if blocked else "no sitemap/robots conflict")
+    if not inspected:
+        _check(findings, "routes.inspectable", "fail", "no public route could be inspected")
+    counts = {k: sum(f["status"] == k for f in findings) for k in ("pass", "fail", "warn", "info")}
+    return {"schema": RECEIPT_SCHEMA, "runner": TECH_VERSION, "input_schema": INPUT_SCHEMA,
+            "input_sha256": hashlib.sha256(raw).hexdigest(), "scope": {"domain": domain, "revision": scope.get("revision")},
+            "verdict": "pass" if not counts["fail"] else "fail", "summary": counts,
+            "inspected_paths": inspected, "refused": refused, "findings": findings,
+            "limits": ["Snapshot-based: no live fetch, rendering, ranking, indexation or Search Console claim.",
+                       "Structured-data check is syntactic, not Google rich-result eligibility.",
+                       "Protected application paths are refused and never inspected."]}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--technical", action="store_true", help="run the technical SEO gate on an acceptance-input snapshot")
     args = parser.parse_args()
-    plan = build_plan(json.loads(args.input.read_text(encoding="utf-8")))
+    data = json.loads(args.input.read_text(encoding="utf-8"))
+    plan = run_technical_seo(data) if args.technical else build_plan(data)
     result = json.dumps(plan, indent=2, ensure_ascii=False) + "\n"
     if args.output:
         args.output.write_text(result, encoding="utf-8")
