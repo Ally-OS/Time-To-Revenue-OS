@@ -330,32 +330,62 @@ def _historical_highwater(root: Path, year: str) -> str:
     return maximum
 
 
+def _sequence_years(value: dict) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise ValueError("invalid sequence years")
+    for year, number in value.items():
+        if not re.fullmatch(r"[0-9]{4}", year):
+            raise ValueError("invalid sequence year")
+        decimal(number)
+    return value
+
+
+def _read_sequence(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("version") != 1:
+            raise ValueError("invalid sequence version")
+        return _sequence_years(state.get("years"))
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise JobError("job sequence is unreadable; refusing to reuse an identifier") from exc
+
+
+def _save_sequence(path: Path, years: dict[str, str]) -> None:
+    durable_replace_text(path, json.dumps({"version": 1, "years": years}, sort_keys=True) + "\n")
+
+
+def allocation_checkpoint(root: Path, *, minimum: dict[str, str] | None = None) -> dict[str, str]:
+    """Read durable reservations or raise them before a restored installation can allocate."""
+    folder = _dir(root)
+    durable_create_directory(folder, parents=True)
+    with (folder / "allocation.lock").open("a") as allocation:
+        fcntl.flock(allocation, fcntl.LOCK_EX)
+        path = folder / ".sequence.json"
+        years = _read_sequence(path)
+        if minimum is not None:
+            for year, number in _sequence_years(minimum).items():
+                baseline = years[year] if year in years else _historical_highwater(root, year)
+                years[year] = highest(baseline, number)
+            _save_sequence(path, years)
+        return years
+
+
 def _allocate_id(root: Path) -> str:
     """Called only under allocation.lock. Persist a reservation before publishing a job."""
     year = dt.datetime.now(dt.timezone.utc).strftime("%Y")
     state_path = _dir(root) / ".sequence.json"
-    if state_path.exists():
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            if state.get("version") != 1 or not isinstance(state.get("years"), dict):
-                raise ValueError("invalid sequence record")
-            for key, value in state["years"].items():
-                if not re.fullmatch(r"[0-9]{4}", key):
-                    raise ValueError("invalid sequence year")
-                decimal(value)
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            raise JobError("job sequence is unreadable; refusing to reuse an identifier") from exc
-    else:
-        state = {"version": 1, "years": {}}
-    if year not in state["years"]:
-        state["years"][year] = _historical_highwater(root, year)
-    number = increment(state["years"][year])
+    years = _read_sequence(state_path)
+    if year not in years:
+        years[year] = _historical_highwater(root, year)
+    number = increment(years[year])
     job_id = f"AOS-{year}-{number.zfill(4)}"
     while _path(root, job_id).exists():
         number = increment(number)
         job_id = f"AOS-{year}-{number.zfill(4)}"
-    state["years"][year] = number
-    durable_replace_text(state_path, json.dumps(state, sort_keys=True) + "\n")
+    years[year] = number
+    _save_sequence(state_path, years)
     return job_id
 
 

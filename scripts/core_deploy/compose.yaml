@@ -1,0 +1,25 @@
+services:
+  core:
+    build: .
+    init: true
+    user: "${CORE_UID:?set CORE_UID}:${CORE_GID:?set CORE_GID}"
+    ports:
+      - "127.0.0.1:${CORE_PORT:-8010}:8010"
+    volumes:
+      - type: bind
+        source: ${CORE_DATA_DIR:?set CORE_DATA_DIR}
+        target: /data
+        bind:
+          create_host_path: false
+    secrets:
+      - core_password
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+secrets:
+  core_password:
+    file: ${CORE_PASSWORD_FILE:?set CORE_PASSWORD_FILE}
