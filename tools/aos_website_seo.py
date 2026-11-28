@@ -634,6 +634,39 @@ def run_technical_seo(snapshot):
                        "Protected application paths are refused and never inspected."]}
 
 
+def run_job(root, job):
+    """Job executor for kind "website_audit", action "technical_seo". Deterministic; no model.
+
+    executor.input.snapshot_path: relative path to a committed public-only snapshot inside the root.
+    """
+    import aos_jobs
+
+    usage = {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "exact": True}
+    refuse = lambda cls, detail: {"status": "refused", "failure_class": cls, "detail": detail, "output": None,
+                                  "usage": usage, "artifacts": [], "proposed_effects": []}
+    rel = (job["executor"].get("input") or {}).get("snapshot_path")
+    if not isinstance(rel, str) or not rel or Path(rel).is_absolute() or ".." in Path(rel).parts:
+        return refuse("input_path", "snapshot_path must be a relative path inside the root")
+    base = Path(root).resolve()
+    target = (base / rel).resolve()
+    if base not in target.parents or not target.is_file() or (base / rel).is_symlink():
+        return refuse("input_path", "snapshot is outside the root or is not a regular file")
+    if target.stat().st_size > MAX_SNAPSHOT_BYTES:
+        return refuse("input_size", "snapshot exceeds 2MB")
+    try:
+        receipt = run_technical_seo(json.loads(target.read_text(encoding="utf-8")))
+    except ValueError as exc:  # includes JSON decode errors
+        return refuse("input_invalid", str(exc))
+    artifact = aos_jobs.write_job_artifact(root, job["id"], "technical-seo-receipt.json",
+                                           json.dumps(receipt, indent=1, sort_keys=True) + "\n")
+    summary = f"technical SEO {receipt['verdict']}: {receipt['summary']['fail']} failed, {receipt['summary']['warn']} warnings"
+    return {"status": "ok", "agent": "website_audit.technical_seo", "summary": summary, "usage": usage,
+            "output": {"summary": summary, "verdict": receipt["verdict"], "counts": receipt["summary"],
+                       "input_sha256": receipt["input_sha256"], "refused": receipt["refused"],
+                       "failed_checks": sorted({f["id"] for f in receipt["findings"] if f["status"] == "fail"})},
+            "artifacts": [artifact], "proposed_effects": []}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)

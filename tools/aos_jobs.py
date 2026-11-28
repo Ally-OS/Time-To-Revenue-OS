@@ -232,10 +232,12 @@ def create(root: Path, *, conversation_id: str, topic: str, request: str, execut
             (executor.get("kind") == "reminder" and isinstance(executor.get("schedule"), dict)) or
             (executor.get("kind") == "website_manager" and executor.get("action") == "interpret") or
             (executor.get("kind") == "app_forge" and executor.get("action") in ("discover", "assess", "install", "verify")) or
-            (executor.get("kind") == "website_audit" and executor.get("action") == "accessibility")):
+            (executor.get("kind") == "website_audit" and executor.get("action") in ("accessibility", "technical_seo"))):
         raise JobError("executor must be an M1 agent, Factory build, website change, Website Manager turn or lead magnet draft spec")
     root = Path(root)
     restrictions = _restrictions(restrictions)
+    if executor.get("action") == "technical_seo" and (run_at is not None or automation is not None or chat_id):
+        raise JobError("technical SEO audits run immediately and deterministically; no schedule, automation or chat origin")
     if (root / ISOLATED_MARKER).is_file() and (
         executor["kind"] not in {"app_forge", "website_audit"} or chat_id or run_at or automation is not None
     ):
@@ -1096,6 +1098,9 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
             elif job['executor']['kind'] == 'app_forge':
                 import app_forge
                 result = app_forge.run_job(root, job)
+            elif job['executor']['kind'] == 'website_audit' and job['executor'].get('action') == 'technical_seo':
+                import aos_website_seo
+                result = aos_website_seo.run_job(root, job)
             elif job['executor']['kind'] == 'website_audit':
                 import website_a11y_audit
                 result = website_a11y_audit.run_job(root, job)
