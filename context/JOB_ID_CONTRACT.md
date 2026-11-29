@@ -1,5 +1,5 @@
 # TTROS permanent job ID contract
-> Revisit: when job allocation, storage or API identity changes. Last touched: 2026-11-15.
+> Revisit: when job allocation, storage or API identity changes. Last touched: 2026-11-28.
 
 This describes the existing clean-break runtime. It grants no execution permission.
 
@@ -36,6 +36,13 @@ This describes the existing clean-break runtime. It grants no execution permissi
   unknown accounting on that ID blocks a later model session as before. Receipts
   and notices read lifetime totals from that ledger after a restart; the runtime
   usage field describes the current execution attempt. No ledger rows are rewritten.
+- App Forge and accessibility acceptance Jobs use `aos_jobs.isolated_root()`.
+  The fresh fixture store allocates `AOSTEST-<32 lowercase hex digits>` IDs and
+  keeps its own Job artifacts and receipts. Use this helper when exporting
+  acceptance receipts from a disposable root. It admits immediate deterministic
+  App Forge and accessibility Jobs only. Business and fixture stores each reject
+  the other's IDs. Tests of the business allocator use an unmarked disposable
+  store and keep their AOS assertions.
 - `DJ-...` identifiers name conversational turns and their polling/delivery
   contracts, not business jobs. Remote PC and eval fixture identifiers likewise
   keep their existing independent meanings.

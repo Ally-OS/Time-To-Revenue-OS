@@ -991,6 +991,8 @@ class David:
         text = str(text or "").strip()
         user_request = text if capability_request is None else capability_request
         route = user_request.strip()
+        # Only the original user message may anchor a new internal Job.
+        user_message_only = route == text
         if command := aos_reminders.command(route):
             return self._reminder_turn(conversation_id, route, command, delivery_id, verified_chat,
                                        requested_at or dt.datetime.now(dt.timezone.utc), started)
@@ -1064,6 +1066,25 @@ class David:
                 return self._evidence_reply([], started, message=problem + '. No job, checkout, publishing or sending was started.')
             job = aos_product_launch.submit(self.root, route, conversation_id)
             return self._evidence_reply([], started, message=f"Test launch {job['id']}: {job['status']}. Review the launch package in Websites & Digital → Product launch. No publishing or sending is authorized.", job_id=job['id'])
+        if not automation and user_message_only and route.lower().startswith(
+                ("build ", "create ", "assemble ", "please ")):
+            from application_factory import assembly
+
+            try:
+                brief = assembly.interpret(route)
+                if brief:
+                    if not operator or not artifact_scope:
+                        return self._reply(False, "Application assembly requires a verified operator.",
+                                           started, _empty_usage(), [], denied=True)
+                    job = assembly.submit(self.root, conversation_id=conversation_id, owner=artifact_scope,
+                                          delivery=delivery_id or effect_key, request=route, spec=brief)
+                    if self.runner and job["status"] == "queued":
+                        self.runner.submit(job["id"])
+                    return self._evidence_reply([], started,
+                                                message=f"AF01 assembly is {job['status']} (ref {job['id']}).",
+                                                action="application_factory", job_id=job["id"])
+            except (ValueError, aos_jobs.JobError) as exc:
+                return self._reply(False, str(exc), started, _empty_usage(), [])
         if not automation and JOBS_COMMAND.match(route):
             return self._jobs_reply(conversation_id, started, artifact_scope)
         if not automation and jobs_overview_question(route):

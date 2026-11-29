@@ -49,8 +49,10 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -63,6 +65,7 @@ import aos_reminders
 from aos_authority import RESTRICTIONS
 
 JOBS_DIR = Path("queue") / "jobs"
+ISOLATED_MARKER = ".isolated-jobs"
 # Finished: the job will never change again. "needs_input" is the historical final status of a
 # job that ended for missing input before jobs could pause (e.g. AOS-2026-10000); it is never reopened.
 TERMINAL = frozenset({"done", "refused", "failed", "interrupted", "needs_input", "blocked", "cancelled", "uncertain"})
@@ -120,9 +123,20 @@ def _dir(root: Path) -> Path:
     return Path(root) / JOBS_DIR
 
 
+@contextmanager
+def isolated_root():
+    """Fresh fixture store for deterministic acceptance Jobs."""
+    with tempfile.TemporaryDirectory(prefix="ttros-isolated-jobs-") as directory:
+        root = Path(directory)
+        (root / ISOLATED_MARKER).touch(mode=0o600, exist_ok=False)
+        yield root
+
+
 def _path(root: Path, job_id: str) -> Path:
     if not JOB_ID_RE.match(str(job_id or "")):
         raise JobError(f"not a job id: {job_id!r}")
+    if job_id.startswith("AOSTEST-") != (Path(root) / ISOLATED_MARKER).is_file():
+        raise JobError("test and business Job IDs belong to separate Jobs stores")
     return _dir(root) / f"{storage_key(job_id)}.json"
 
 
@@ -163,12 +177,15 @@ def order_key(job):
 
 def list_jobs(root: Path, *, conversation_id: str | None = None, limit: int | None = 20) -> list[dict]:
     jobs = []
+    isolated = (Path(root) / ISOLATED_MARKER).is_file()
     for path in _dir(root).glob("*.json"):
         try:
             job = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if not isinstance(job, dict) or not JOB_ID_RE.fullmatch(str(job.get("id") or "")):
+            continue
+        if job["id"].startswith("AOSTEST-") != isolated:
             continue
         if conversation_id is None or job.get("conversation_id") == conversation_id:
             jobs.append(job)
@@ -215,10 +232,17 @@ def create(root: Path, *, conversation_id: str, topic: str, request: str, execut
             (executor.get("kind") == "reminder" and isinstance(executor.get("schedule"), dict)) or
             (executor.get("kind") == "website_manager" and executor.get("action") == "interpret") or
             (executor.get("kind") == "app_forge" and executor.get("action") in ("discover", "assess", "install", "verify")) or
-            (executor.get("kind") == "website_audit" and executor.get("action") == "accessibility")):
+            (executor.get("kind") == "website_audit" and executor.get("action") in ("accessibility", "technical_seo")) or
+            (executor.get("kind") == "application_factory" and executor.get("action") == "assemble_af01")):
         raise JobError("executor must be an M1 agent, Factory build, website change, Website Manager turn or lead magnet draft spec")
     root = Path(root)
     restrictions = _restrictions(restrictions)
+    if executor.get("action") == "technical_seo" and (run_at is not None or automation is not None or chat_id):
+        raise JobError("technical SEO audits run immediately and deterministically; no schedule, automation or chat origin")
+    if (root / ISOLATED_MARKER).is_file() and (
+        executor["kind"] not in {"app_forge", "website_audit", "application_factory"} or chat_id or run_at or automation is not None
+    ):
+        raise JobError("isolated Jobs accept only immediate deterministic audits and Workshop work")
     if executor["kind"] == "reminder" and not aos_authority.reminder_authorized(root, conversation_id, str(chat_id or "")):
         raise JobError("Reminders require the authorized Telegram DM.")
     scheduled_at = None
@@ -330,32 +354,67 @@ def _historical_highwater(root: Path, year: str) -> str:
     return maximum
 
 
+def _sequence_years(value: dict) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise ValueError("invalid sequence years")
+    for year, number in value.items():
+        if not re.fullmatch(r"[0-9]{4}", year):
+            raise ValueError("invalid sequence year")
+        decimal(number)
+    return value
+
+
+def _read_sequence(path: Path) -> dict[str, str]:
+    if not path.exists():
+        return {}
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state.get("version") != 1:
+            raise ValueError("invalid sequence version")
+        return _sequence_years(state.get("years"))
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise JobError("job sequence is unreadable; refusing to reuse an identifier") from exc
+
+
+def _save_sequence(path: Path, years: dict[str, str]) -> None:
+    durable_replace_text(path, json.dumps({"version": 1, "years": years}, sort_keys=True) + "\n")
+
+
+def allocation_checkpoint(root: Path, *, minimum: dict[str, str] | None = None) -> dict[str, str]:
+    """Read durable reservations or raise them before a restored installation can allocate."""
+    folder = _dir(root)
+    durable_create_directory(folder, parents=True)
+    with (folder / "allocation.lock").open("a") as allocation:
+        fcntl.flock(allocation, fcntl.LOCK_EX)
+        path = folder / ".sequence.json"
+        years = _read_sequence(path)
+        if minimum is not None:
+            for year, number in _sequence_years(minimum).items():
+                baseline = years[year] if year in years else _historical_highwater(root, year)
+                years[year] = highest(baseline, number)
+            _save_sequence(path, years)
+        return years
+
+
 def _allocate_id(root: Path) -> str:
     """Called only under allocation.lock. Persist a reservation before publishing a job."""
+    if (root / ISOLATED_MARKER).is_file():
+        while True:
+            job_id = f"AOSTEST-{uuid.uuid4().hex}"
+            if not _path(root, job_id).exists():
+                return job_id
     year = dt.datetime.now(dt.timezone.utc).strftime("%Y")
     state_path = _dir(root) / ".sequence.json"
-    if state_path.exists():
-        try:
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            if state.get("version") != 1 or not isinstance(state.get("years"), dict):
-                raise ValueError("invalid sequence record")
-            for key, value in state["years"].items():
-                if not re.fullmatch(r"[0-9]{4}", key):
-                    raise ValueError("invalid sequence year")
-                decimal(value)
-        except (OSError, ValueError, TypeError, AttributeError) as exc:
-            raise JobError("job sequence is unreadable; refusing to reuse an identifier") from exc
-    else:
-        state = {"version": 1, "years": {}}
-    if year not in state["years"]:
-        state["years"][year] = _historical_highwater(root, year)
-    number = increment(state["years"][year])
+    years = _read_sequence(state_path)
+    if year not in years:
+        years[year] = _historical_highwater(root, year)
+    number = increment(years[year])
     job_id = f"AOS-{year}-{number.zfill(4)}"
     while _path(root, job_id).exists():
         number = increment(number)
         job_id = f"AOS-{year}-{number.zfill(4)}"
-    state["years"][year] = number
-    durable_replace_text(state_path, json.dumps(state, sort_keys=True) + "\n")
+    years[year] = number
+    _save_sequence(state_path, years)
     return job_id
 
 
@@ -593,8 +652,8 @@ def release_problem(root: Path, executor: dict) -> str:
         return ""  # deterministic test-only launch adapter
     if executor.get("kind") == "lead_magnet":
         return ""  # deterministic consent-checked draft adapter; no model package
-    if executor.get("kind") in {"app_forge", "website_audit"}:
-        return ""  # deterministic App Forge evidence and pinned-engine audit; no model package
+    if executor.get("kind") in {"app_forge", "website_audit", "application_factory"}:
+        return ""  # deterministic Workshop assembly, App Forge evidence and pinned-engine audit
     if executor.get("kind") in {"connection_read", "automation_action"}:
         return ""  # scoped deterministic named read; registry grant checked at execution
     if executor.get("kind") == "website_manager":
@@ -994,7 +1053,7 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
     from aos_agents import executor
 
     deterministic_draft = job["executor"].get("kind") in ("lead_magnet", "product_launch", "connection_read", "automation_action",
-                                                          "app_forge", "website_audit")
+                                                          "app_forge", "website_audit", "application_factory")
     if codex_account is None and modelport is None and not deterministic_draft:
         from aos_codex_policy import AccountPin
 
@@ -1037,9 +1096,15 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
             elif job['executor']['kind'] == 'connection_read':
                 from ttros_connections import run_connection_job
                 result = run_connection_job(root, job)
+            elif job['executor']['kind'] == 'application_factory':
+                from application_factory import assembly
+                result = assembly.run_job(root, job)
             elif job['executor']['kind'] == 'app_forge':
                 import app_forge
                 result = app_forge.run_job(root, job)
+            elif job['executor']['kind'] == 'website_audit' and job['executor'].get('action') == 'technical_seo':
+                import aos_website_seo
+                result = aos_website_seo.run_job(root, job)
             elif job['executor']['kind'] == 'website_audit':
                 import website_a11y_audit
                 result = website_a11y_audit.run_job(root, job)
@@ -1095,7 +1160,8 @@ def execute(root: Path, job_id: str, *, modelport: Callable[..., dict] | None = 
         if final not in SETTLED:
             final, failure_class, detail = "failed", failure_class or "job_status_unknown", detail or f"unknown status {status!r}"
         structured = {}
-        if final == "done" and (job["executor"].get("david_capability") or job.get("automation_origin")):
+        if final == "done" and (job["executor"].get("david_capability") or job.get("automation_origin")
+                                or job["executor"]["kind"] == "application_factory"):
             from aos_capabilities import compact
 
             structured["output"] = compact({"value": output}, 12000)

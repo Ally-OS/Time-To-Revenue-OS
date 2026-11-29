@@ -1,0 +1,37 @@
+{
+  "recipe": "osv-scanner",
+  "owner": "engineering",
+  "requirement": "Offline Python dependency advisory matching against a synthetic lockfile and pinned local advisory dataset",
+  "source": {
+    "repository": "google/osv-scanner",
+    "tag": "v2.7.1",
+    "commit": "02f96a40691c2d155fdda799af436e111231e365"
+  },
+  "package": {
+    "ecosystem": "github-release",
+    "name": "osv-scanner",
+    "version": "2.7.1",
+    "integrity": "sha256:fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8",
+    "asset": "osv-scanner_linux_amd64",
+    "max_bytes": 60000000,
+    "tarball": "https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64",
+    "format": "binary"
+  },
+  "files": {
+    "osv-scanner": "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8"
+  },
+  "license": {
+    "spdx": "Apache-2.0",
+    "bundled": [],
+    "obligations": [
+      "Preserve upstream notices if redistributing."
+    ]
+  },
+  "reviewed_repository_advisories": {},
+  "integration": {
+    "verify": "security_qualification.acceptance",
+    "boundary": "Synthetic Linux x86_64 fixture Jobs only.",
+    "rollback": "Discard the isolated store and its binaries."
+  },
+  "limits": "One offline scan at a time, at most two CPU cores, 2 GiB resident memory and 60 seconds per scan."
+}

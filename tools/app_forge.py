@@ -151,6 +151,10 @@ def discover(root, requirement, *, repos=(), queries=(), owner="website"):
 def assess(root, name):
     """Re-derive every pinned fact from its source and decide reuse, extend, new or defer."""
     spec = load_recipe(root, name)
+    if spec["package"]["ecosystem"] == "github-release":
+        import app_forge_release
+
+        return app_forge_release.assess(root, spec)
     source, package = spec["source"], spec["package"]
     checks, unknown = [], []
 
@@ -198,6 +202,10 @@ def install(root, name):
     from website_a11y_audit import cache_dir
 
     spec = load_recipe(root, name)
+    if spec["package"]["ecosystem"] == "github-release":
+        import app_forge_release
+
+        return app_forge_release.install(root, spec)
     target = cache_dir(spec)
     manifest = target / "install.json"
     if manifest.is_file() and all((target / Path(path).name).is_file() and hashlib.sha256(
@@ -229,8 +237,12 @@ def install(root, name):
     return {**record, "cached": False}
 
 
-def verify(root, name):
+def verify(root, name, *, job_id=""):
     spec = load_recipe(root, name)
+    if spec["package"]["ecosystem"] == "github-release":
+        import security_qualification
+
+        return security_qualification.acceptance(root, spec, job_id)
     if spec["integration"]["verify"] != "website_a11y_audit.acceptance":
         raise ForgeError("input_invalid", "This recipe names no registered verification.")
     import website_a11y_audit
@@ -277,6 +289,10 @@ def markdown(action, report):
         lines += ["", "Unknowns:"] + ([f"- {text}" for text in report["unknowns"]] or ["- none"])
         lines += ["", f"Integration: {report['integration']['boundary']} Rollback: {report['integration']['rollback']}",
                   "", report["limits"]]
+    elif action == "verify" and "observations" in report:
+        lines += [f"Engine {report['engine']} completed {report['runs']} fixture observations.", ""]
+        lines += [f"- [{'x' if passed else ' '}] {name}" for name, passed in report["checks"].items()]
+        lines += ["", "See the JSON artifact for the complete measured observations and revision evidence."]
     else:
         lines += ["```json", json.dumps(report, indent=1)[:12000], "```"]
     return "\n".join(lines) + "\n"
@@ -297,8 +313,13 @@ def run_job(root, job):
         elif action == "install":
             report = install(root, args.get("recipe"))
         elif action == "verify":
-            report = verify(root, args.get("recipe"))
-            if not report["pass"]:
+            name = args.get("recipe")
+            spec = load_recipe(root, name)
+            if spec["package"]["ecosystem"] == "github-release":
+                report = verify(root, name, job_id=job["id"])
+            else:
+                report = verify(root, name)
+            if not report["pass"] and spec["package"]["ecosystem"] != "github-release":
                 raise ForgeError("verification_failed", "; ".join(report["problems"])[:600])
         else:
             raise ForgeError("input_invalid", f"Unknown App Forge action {action!r}.")
@@ -315,7 +336,11 @@ def run_job(root, job):
     output = {"action": action, "summary": summary,
               **({"decision": report["decision"]} if action == "assess" else {}),
               **({"engine": report["engine"], "runs": report["runs"]} if action == "verify" else {})}
-    return {"status": "ok", "agent": f"app_forge.{action}", "output": output, "summary": summary, "usage": usage,
+    failed = action == "verify" and not report["pass"]
+    return {"status": "failed" if failed else "ok", "agent": f"app_forge.{action}", "output": output,
+            "failure_class": "verification_failed" if failed else "",
+            "detail": ", ".join(report["problems"]) if failed else "",
+            "summary": "fixture qualification failed" if failed else summary, "usage": usage,
             "artifacts": artifacts, "proposed_effects": []}
 
 

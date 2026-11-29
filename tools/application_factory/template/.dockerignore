@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!app.py
+!store.py
+!site.json
+!editor.js
+!style.css
+!requirements.lock

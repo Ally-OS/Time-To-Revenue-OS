@@ -44,6 +44,10 @@ def router(root: Callable[[], Path], runner: Callable):
     def seo_plan(body: dict):
         return guarded(lambda: seo.build_plan(body))
 
+    @routes.post('/technical-seo')
+    def technical_seo(body: dict):
+        return guarded(lambda: seo.run_technical_seo(body))
+
     @routes.post('')
     def create(body: PreparationInput):
         return guarded(lambda: prepare.prepare(root(), body.model_dump(exclude={'draft'}), draft=body.draft))

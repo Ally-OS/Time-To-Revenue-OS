@@ -1,0 +1,25 @@
+services:
+  app:
+    platform: linux/amd64
+    build: .
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:${AF01_PORT:-8061}:8061"
+    volumes:
+      - cases:/state
+      - type: bind
+        source: ${AF01_REVIEWER_KEY_FILE:?Set AF01_REVIEWER_KEY_FILE}
+        target: /run/af01/reviewer-key
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8061/',timeout=8).close()"]
+      interval: 5s
+      timeout: 15s
+      start_period: 10s
+      retries: 5
+volumes:
+  cases: {}

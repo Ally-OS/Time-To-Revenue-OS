@@ -1,0 +1,43 @@
+:root {
+  color-scheme: light;
+  font: 16px/1.55 system-ui, sans-serif;
+  color: #193330;
+  background: #f2f5f1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header, footer { padding: 1rem max(1.2rem, calc((100% - 52rem) / 2)); }
+header { display: flex; justify-content: space-between; gap: .8rem; background: #173933; }
+header a { color: #fff; font-weight: 650; }
+header a:first-child { text-decoration: none; }
+footer { color: #465e55; }
+main { margin: 3rem auto; width: min(52rem, calc(100% - 2.4rem)); }
+h1, h2 { line-height: 1.2; }
+h1 { font: 600 clamp(2rem, 5vw, 3.5rem)/1.15 Georgia, serif; margin: 0 0 .75rem; }
+h2 { margin-top: 0; }
+a { color: #175348; text-underline-offset: .2em; }
+.intro { margin: 0 0 2rem; max-width: 45rem; }
+.intro p { font-size: 1.15rem; }
+.panel { background: #fff; border: 1px solid #c9d6cc; border-radius: .65rem; padding: clamp(1rem, 4vw, 2rem); margin: 1rem 0; }
+form { display: grid; gap: .55rem; }
+label { font-weight: 650; }
+input:not([type="checkbox"]), textarea { width: 100%; padding: .6rem; }
+input, textarea { color: inherit; border: 1px solid #687c72; border-radius: .3rem; font: inherit; }
+textarea { min-height: 7rem; margin-bottom: .4rem; }
+label + input + label { margin-top: .4rem; }
+button { justify-self: start; padding: .65rem 1.1rem; border: 1px solid #204a40; border-radius: .35rem; background: #204a40; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+button.secondary { background: white; color: #204a40; }
+button:disabled { cursor: wait; }
+:focus-visible { outline: 3px solid #995200; outline-offset: 3px; }
+#editor { padding: 1rem; background: #f2f5f1; }
+#image-preview { display: block; object-fit: contain; width: 8rem; height: 8rem; margin: 0 0 1rem; }
+.rotation-90 { transform: rotate(90deg); }
+.rotation-180 { transform: rotate(180deg); }
+.rotation-270 { transform: rotate(270deg); }
+.check { display: flex; align-items: start; gap: .55rem; margin: .5rem 0; }
+.check input { margin-top: .4rem; }
+#image-help, #feedback { margin: 0; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+td, th { padding: .5rem .25rem; border-bottom: 1px solid #c9d6cc; overflow-wrap: anywhere; }
+pre, code { white-space: pre-wrap; overflow-wrap: anywhere; }
+details { padding: .3rem 0; }

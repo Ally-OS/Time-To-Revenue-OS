@@ -1,0 +1,36 @@
+{
+  "recipe": "gitleaks",
+  "owner": "engineering",
+  "requirement": "Offline secret scanning against synthetic repository snapshots with redacted reports",
+  "source": {
+    "repository": "gitleaks/gitleaks",
+    "tag": "v8.30.1",
+    "commit": "83d9cd684c87d95d656c1458ef04895a7f1cbd8e"
+  },
+  "package": {
+    "ecosystem": "github-release",
+    "name": "gitleaks",
+    "version": "8.30.1",
+    "integrity": "sha256:551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb",
+    "asset": "gitleaks_8.30.1_linux_x64.tar.gz",
+    "max_bytes": 35000000,
+    "tarball": "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+  },
+  "files": {
+    "gitleaks": "88f91962aa2f93ac6ab281d553b9e125f5197bbbce38f9f2437f7299c32e5509"
+  },
+  "license": {
+    "spdx": "MIT",
+    "bundled": [],
+    "obligations": [
+      "Preserve upstream notices if redistributing."
+    ]
+  },
+  "reviewed_repository_advisories": {},
+  "integration": {
+    "verify": "security_qualification.acceptance",
+    "boundary": "Synthetic Linux x86_64 fixture Jobs only.",
+    "rollback": "Discard the isolated store and its binaries."
+  },
+  "limits": "One offline scan at a time, at most two CPU cores, 2 GiB resident memory and 60 seconds per scan."
+}

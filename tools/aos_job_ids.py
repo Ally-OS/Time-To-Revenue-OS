@@ -2,6 +2,7 @@
 
 New jobs use AOS-YYYY-NNNN (minimum four digits, no maximum). Old J identifiers
 remain valid. IDs are strings in JSON and APIs; never parse them as JS numbers.
+Deterministic acceptance stores use AOSTEST UUIDs.
 Long identifiers use a digest as their filename, retaining the full ID in records.
 """
 from __future__ import annotations
@@ -11,8 +12,9 @@ import re
 
 AOS_PATTERN = r"AOS-[0-9]{4}-[0-9]{4,}"
 LEGACY_JOB_PATTERN = r"J-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}"
+TEST_JOB_PATTERN = r"AOSTEST-[0-9a-f]{32}"
 AOS_ID_RE = re.compile(AOS_PATTERN + r"\Z")
-JOB_ID_RE = re.compile(r"(?:" + AOS_PATTERN + "|" + LEGACY_JOB_PATTERN + r")\Z")
+JOB_ID_RE = re.compile(r"(?:" + AOS_PATTERN + "|" + LEGACY_JOB_PATTERN + "|" + TEST_JOB_PATTERN + r")\Z")
 ID_IN_TEXT_RE = re.compile(r"(?<![A-Za-z0-9_])" + AOS_PATTERN + r"(?![A-Za-z0-9_])")
 
 

@@ -1,0 +1,38 @@
+{
+  "recipe": "zizmor",
+  "owner": "engineering",
+  "requirement": "Offline GitHub Actions workflow auditing against synthetic repository snapshots",
+  "source": {
+    "repository": "zizmorcore/zizmor",
+    "tag": "v1.30.1",
+    "commit": "99a054ed9283c90abdd2d5b9fb5101d27dde9783"
+  },
+  "package": {
+    "ecosystem": "github-release",
+    "name": "zizmor",
+    "version": "1.30.1",
+    "integrity": "sha256:e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a",
+    "asset": "zizmor-x86_64-unknown-linux-gnu.tar.gz",
+    "max_bytes": 35000000,
+    "tarball": "https://github.com/zizmorcore/zizmor/releases/download/v1.30.1/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+  },
+  "files": {
+    "zizmor": "d39db5594fd89d57fdadd744079e1b3a405f24ff312714904f8bd708c69f322f"
+  },
+  "license": {
+    "spdx": "MIT",
+    "bundled": [],
+    "obligations": [
+      "Preserve upstream notices if redistributing."
+    ]
+  },
+  "reviewed_repository_advisories": {
+    "GHSA-f42p-wjw5-97qh": "=1.27.0"
+  },
+  "integration": {
+    "verify": "security_qualification.acceptance",
+    "boundary": "Synthetic Linux x86_64 fixture Jobs only.",
+    "rollback": "Discard the isolated store and its binaries."
+  },
+  "limits": "One offline scan at a time, at most two CPU cores, 2 GiB resident memory and 60 seconds per scan."
+}

@@ -31,7 +31,7 @@ dependency on any private repository.
 
 ## Quickstart
 
-See [QUICKSTART.md](QUICKSTART.md): install, create an empty company, start the dashboard, run the tests.
+See [QUICKSTART.md](QUICKSTART.md) for local development, or [install and recover Core](context/CORE_PORTABILITY.md) for a single-customer Linux installation with Compose or native tooling.
 
 ## Alpha limitations
 
