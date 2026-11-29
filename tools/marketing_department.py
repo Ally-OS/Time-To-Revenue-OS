@@ -1,0 +1,190 @@
+"""Company-scoped editorial inputs and review for the existing marketing.content plan."""
+
+from dataclasses import replace
+from difflib import SequenceMatcher
+from hashlib import sha256
+import json
+import re
+
+from aos_agents.plans import load_plan, run_plan
+from aos_agents.runtime import _default_brain_read, _schema_error, empty_usage
+from aos_icm import PROFILE_REF
+
+PLAN = "marketing.content@0.1.0"
+SETTINGS = "context/marketing_linkedin.json"
+POSITIONING = "business_brain:memory/positioning.md"
+VOICE = "business_brain:memory/marketing_voice.md"
+ICP = "business_brain:memory/ideal_clients.md"
+OFFERS = "business_brain:memory/offers.md"
+METHOD = "business_brain:memory/website_and_content.md"
+# Use the expressly client-facing description and the approved diagnose-first process.
+# Currency-sensitive offers, examples and internal doctrine never become claim sources.
+APPROVED_EXCERPTS = ("Client-facing position:", "Diagnose before prescribing.")
+WORKFLOW = "workflows/linkedin_content/published"
+EXPERIENCE = re.compile(r"\b(?:I|we|my|our)\b", re.IGNORECASE)
+PRIVATE_CONTACT = re.compile(r"https?://|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b|\+?\d[\d ().-]{7,}\d")
+INFLATED = re.compile(r"\b(?:game.chang\w*|revolutionary|unlock\w*|disrupt\w*|guru|ninja|bot army|ai magic)\b", re.I)
+
+
+def is_plan(ref):
+    return isinstance(ref, str) and ref.strip() in {PLAN, PLAN.split("@", 1)[0]}
+
+
+def _stop(status, failure, message):
+    return {"status": status, "plan": PLAN, "failure_class": failure, "detail": message,
+            "output": {"missing": [message]} if status == "needs_input" else None,
+            "usage": empty_usage(), "steps": [], "artifacts": [], "proposed_effects": []}
+
+
+def run(payload, env):
+    """Assemble one scoped brief. Claims can cite only the company positioning excerpt."""
+    from aos_david_forge import admission
+
+    if problem := admission(env.resolved_root(), "plan", PLAN):
+        return _stop("refused", "agent_not_released", problem)
+    problem = _schema_error(payload, load_plan(PLAN, env.resolved_root())["input_schema"])
+    if problem:
+        return _stop("refused", "input_schema_violation", problem)
+    try:
+        settings = json.loads((env.resolved_root() / SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return _stop("needs_input", "marketing_context_missing", "Configure the company LinkedIn brief for this installation.")
+    required = ("company", "audience", "objective", "pillar", "cta")
+    if not isinstance(settings, dict) or any(not isinstance(settings.get(key), str) or not settings[key].strip()
+                                             for key in required):
+        return _stop("needs_input", "marketing_context_missing", "The company LinkedIn brief is incomplete.")
+    if payload.get("company", settings["company"]) != settings["company"]:
+        return _stop("refused", "company_scope_denied", "No approved LinkedIn context is configured for that company.")
+    executor = (env.item or {}).get("executor") or {}
+    if executor.get("david_capability") is not True or not executor.get("capability_owner"):
+        return _stop("refused", "marketing_operator_required", "LinkedIn drafts require a verified David Job.")
+    if set(payload.get("evidence_refs", ())) - {POSITIONING, VOICE, ICP, OFFERS, METHOD}:
+        return _stop("needs_input", "marketing_evidence_not_approved",
+                     "A scoped company source with explicit approval for this claim is required.")
+    read = env.brain_read or _default_brain_read
+    records = {}
+    for ref in (POSITIONING, VOICE, ICP, OFFERS, METHOD):
+        try:
+            record = read("global", ref)
+            if record["content"].strip():
+                records[ref] = record
+        except (LookupError, OSError, ValueError, RuntimeError):
+            continue
+    positioning = records.get(POSITIONING, {})
+    lines = positioning.get("content", "").splitlines()
+    selected = [line for line in lines if line.startswith(APPROVED_EXCERPTS)]
+    if not selected or VOICE not in records:
+        return _stop("needs_input", "marketing_context_missing", "Client-facing positioning and canonical marketing voice are required.")
+    excerpt = "\n".join(selected)
+    voice = next((line for line in records[VOICE]["content"].splitlines() if line.startswith("Voice: ")), "")
+    if not voice:
+        return _stop("needs_input", "marketing_context_missing", "Canonical writing preferences are missing from the marketing voice record.")
+
+    def claim_reader(scope, ref):
+        if scope != "global" or ref != POSITIONING:
+            raise PermissionError("Outside this company's approved LinkedIn claim sources.")
+        return {**positioning, "content": excerpt}
+
+    # The existing writer reads the operator profile through its own ICM grant.
+    # Only the approved positioning excerpt goes into its factual source blocks.
+    brief = {k: payload[k] for k in ("topic", "confidential_terms") if k in payload}
+    brief.update(evidence_refs=[POSITIONING], style_refs=[PROFILE_REF],
+                 audience=payload.get("audience") or settings["audience"], cta=payload.get("cta") or settings["cta"],
+                 angle=(f"{voice[:125]} Lead with one workflow diagnosis. No first person, numbers, links or outcomes. "
+                        + (payload.get("angle") or ""))[:300])
+    result = run_plan(PLAN, brief, replace(env, brain_read=claim_reader),
+                      context_revision=sha256(excerpt.encode("utf-8")).hexdigest(), before_step=_check_public_copy)
+    if result["status"] != "ok":
+        return result
+
+    output = result["output"]
+    post = output["post"]["post"]
+    history = repetition(post, env.resolved_root())
+    flags = ["Review phrasing that overlaps with recorded published posts."] if history["matches"] else []
+
+    output["review"] = {
+        "publication_state": "held",
+        "company": settings["company"],
+        "audience": brief["audience"],
+        "objective": payload.get("objective") or settings["objective"],
+        "pillar": payload.get("pillar") or settings["pillar"],
+        "cta": output["post"]["cta"],
+        "proof": output["sources"],
+        "operator_voice": next((row for row in result["evidence_refs"] if row["ref"] == PROFILE_REF), None),
+        "context": [{"ref": ref, "use": use, "status": "available" if ref in records else "missing"}
+                    for ref, use in ((POSITIONING, "client-facing positioning and method"),
+                                     (VOICE, "private writing guidance"), (ICP, "internal audience hypothesis"),
+                                     (OFFERS, "dated offer background"), (METHOD, "company editorial guidance"))],
+        "missing": ["Approved client outcomes, metrics and first-person experiences were not supplied.",
+                    *(["No recorded published LinkedIn post bodies were available."] if not history["checked"] else [])],
+        "repetition": history,
+        "flags": flags,
+        "claim_review": "Exact source quotes and citation references checked. Review each claim for meaning and public use.",
+    }
+    return result
+
+
+def _check_public_copy(step, inputs):
+    if step != "check":
+        return ""
+    post = inputs["post"]
+    if EXPERIENCE.search(post):
+        return "Use reader-facing advice until an operator experience is explicitly approved."
+    if re.search(r"\d", post) or PRIVATE_CONTACT.search(post):
+        return "This draft includes a number, link or contact detail that needs explicit public-copy evidence."
+    if "—" in post or INFLATED.search(post):
+        return "Revise the draft to follow the operator's punctuation and wording preferences."
+    return ""
+
+
+def _words(text):
+    return re.findall(r"[a-z0-9]+", text.casefold())
+
+
+def repetition(post, root):
+    """Compare only recorded published text. Report missing or bounded coverage honestly."""
+    folder = root / WORKFLOW
+    paths = sorted(folder.glob("*.md"), reverse=True)[:20] if not folder.is_symlink() else []
+    candidate = _words(post)
+    checked, matches = 0, []
+    for path in paths:
+        if path.is_symlink() or not path.is_file():
+            continue
+        try:
+            with path.open(encoding="utf-8") as handle:
+                prior = _words(handle.read(8_000))
+        except (OSError, UnicodeError):
+            continue
+        if len(prior) < 15:
+            continue
+        checked += 1
+        shared = SequenceMatcher(None, candidate, prior, autojunk=False).find_longest_match().size
+        if shared >= max(12, len(candidate) // 3):
+            matches.append(path.name)
+    return {"status": "checked" if checked else "unavailable", "checked": checked, "matches": matches}
+
+
+def save_edit(root, job_id, owner, expected_revision, text):
+    """Save an operator edit alongside the verified original, under the Job lock."""
+    import aos_jobs
+
+    text = text.strip()
+    if not text or len(text) > 1300 or type(expected_revision) is not int or expected_revision < 0:
+        raise ValueError("A draft must contain 1 to 1,300 characters and a valid revision.")
+    with aos_jobs._locked(root, job_id):
+        job = aos_jobs.load(root, job_id)
+        spec = job["executor"]
+        output = ((job.get("result") or {}).get("output") or {}).get("value") or {}
+        if (not owner or owner != spec.get("capability_owner") or not is_plan(spec.get("plan"))
+                or job["status"] != "done" or (output.get("review") or {}).get("publication_state") != "held"):
+            raise aos_jobs.JobError("Unknown held draft.")
+        previous = job.get("marketing_edit") or {}
+        revision = previous.get("revision", 0)
+        if previous.get("text") == text:
+            return previous
+        if revision != expected_revision:
+            raise aos_jobs.JobError("The draft changed. Refresh before saving your edits.")
+        saved = {"revision": revision + 1, "text": text, "publication_state": "held"}
+        job["marketing_edit"] = saved
+        aos_jobs.save(root, job)
+        return saved

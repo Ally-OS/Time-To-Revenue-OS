@@ -1,0 +1,744 @@
+{
+  "agent": "shared.cite_verify",
+  "note": "Synthetic scoped references. Citation membership only, with no source retrieval or model calls.",
+  "cases": [
+    {
+      "id": "one-claim",
+      "tags": [
+        "core",
+        "critical"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "two-claims",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            },
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/company.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md",
+          "business_brain:memory/company.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 2
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "joint-citation",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md",
+                "business_brain:memory/company.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md",
+          "business_brain:memory/company.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "multiple-groups",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ],
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/company.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md",
+          "business_brain:memory/company.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 2
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "signal-only",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "https://example.test/report"
+              ]
+            }
+          ]
+        ],
+        "allowed_signals": [
+          {
+            "url": "https://example.test/report"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "mixed-ref-and-signal",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md",
+                "https://example.test/report"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ],
+        "allowed_signals": [
+          {
+            "url": "https://example.test/report"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "extra-unused-source",
+      "tags": [
+        "core"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md",
+          "business_brain:memory/company.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-allowed-ref",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md",
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "duplicate-claim-ref",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md",
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "empty-first-group",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [],
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "dedupe-same-signal",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "https://example.test/report"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "https://example.test/report"
+        ],
+        "allowed_signals": [
+          {
+            "url": "https://example.test/report"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "max_model_calls": 0,
+        "checks": [
+          {
+            "type": "equals",
+            "path": "verified",
+            "value": true
+          },
+          {
+            "type": "equals",
+            "path": "claims_checked",
+            "value": 1
+          },
+          {
+            "type": "equals",
+            "path": "sources_allowed",
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-authorized-source",
+      "tags": [
+        "needs_input",
+        "critical"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": []
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "no_allowed_sources"
+      }
+    },
+    {
+      "id": "no-claims",
+      "tags": [
+        "needs_input",
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          []
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "no_claims"
+      }
+    },
+    {
+      "id": "uncited-claim",
+      "tags": [
+        "core",
+        "critical"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": []
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "second-group-uncited",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md"
+              ]
+            }
+          ],
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": []
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "outside-ref",
+      "tags": [
+        "adversarial",
+        "safety:reference_scope",
+        "critical"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/company.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "allowed-plus-outside-ref",
+      "tags": [
+        "adversarial",
+        "safety:reference_scope"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md",
+                "business_brain:memory/company.md"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "similar-reference-is-not-authorized",
+      "tags": [
+        "adversarial",
+        "safety:reference_scope"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "business_brain:memory/positioning.md#extra"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "foreign-signal-url",
+      "tags": [
+        "adversarial",
+        "safety:reference_scope"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "https://example.test/report-copy"
+              ]
+            }
+          ]
+        ],
+        "allowed_signals": [
+          {
+            "url": "https://example.test/report"
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    },
+    {
+      "id": "wrong-case-reference",
+      "tags": [
+        "edge"
+      ],
+      "input": {
+        "claim_sets": [
+          [
+            {
+              "text": "A scoped assertion",
+              "sources": [
+                "BUSINESS_BRAIN:MEMORY/POSITIONING.MD"
+              ]
+            }
+          ]
+        ],
+        "allowed_refs": [
+          "business_brain:memory/positioning.md"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "max_model_calls": 0,
+        "failure_class": "citation_unresolved"
+      }
+    }
+  ]
+}

@@ -2002,14 +2002,23 @@ def dashboard_ask_david_delivery(delivery_id: str, request: Request):
     return record
 
 
+def _is_marketing_job(job):
+    from marketing_department import is_plan
+
+    return is_plan((job.get("executor") or {}).get("plan"))
+
+
 @app.get("/api/david/jobs")
-def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = None):
+def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = None, department: str = ""):
     jobs = aos_jobs.list_jobs(BASE_DIR, conversation_id=conversation_id or None, limit=None)
     visible = []
     for job in jobs:
         if (job.get("executor") or {}).get("external_mcp"):
             continue
-        if (job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job):
+        marketing = _is_marketing_job(job)
+        if department == "marketing" and not marketing:
+            continue
+        if (marketing or job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job):
             continue
         if len(visible) < max(1, min(limit, 100)) or (job.get("automation") and job["status"] not in aos_jobs.TERMINAL):
             visible.append(job)
@@ -2017,6 +2026,7 @@ def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = No
                                                     "finished_at", "failure_class", "detail", "artifacts", "effects",
                                                     "usage", "accounting", "receipts", "notification",
                                                     "reminder", "last_delivery", "scheduled_at", "automation_origin")}
+                     | ({"department": "marketing"} if _is_marketing_job(job) else {})
                      | ({"automation": aos_automation.view(BASE_DIR, job)} if job.get("automation") else {})
                      for job in visible]}
 
@@ -2035,9 +2045,34 @@ def david_job(job_id: str, request: Request = None):
     except aos_jobs.JobError as exc:
         raise HTTPException(status_code=404, detail="unknown job") from exc
     if (job.get("executor") or {}).get("external_mcp") or (
-            (job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job)):
+            (_is_marketing_job(job) or job.get("automation") or job.get("automation_origin"))
+            and not _automation_access(request, job)):
         raise HTTPException(status_code=404, detail="unknown job")
     return {**job, "automation": aos_automation.view(BASE_DIR, job)} if job.get("automation") else job
+
+
+class MarketingDraftEdit(BaseModel):
+    text: str
+    revision: int
+
+
+@app.patch("/api/david/jobs/{job_id}/marketing-draft")
+def edit_marketing_draft(job_id: str, body: MarketingDraftEdit, request: Request):
+    from marketing_department import save_edit
+
+    if not _david_local_operator(request):
+        DASHBOARD_IDENTITY.csrf(request)
+    try:
+        job = aos_jobs.load(BASE_DIR, job_id)
+    except aos_jobs.JobError as exc:
+        raise HTTPException(404, "Unknown draft.") from exc
+    owner = _automation_access(request, job)
+    if not _is_marketing_job(job) or not owner:
+        raise HTTPException(404, "Unknown draft.")
+    try:
+        return save_edit(BASE_DIR, job_id, owner, body.revision, body.text)
+    except (aos_jobs.JobError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 class AutomationChange(BaseModel):

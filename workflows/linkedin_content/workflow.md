@@ -10,7 +10,7 @@ trust: earned
 
 Raw idea, transcript, client lesson, or website topic → LinkedIn post →
 Instagram caption → carousel outline → CTA → optional PDF lead magnet
-outline. Owned by David directly.
+outline. The Marketing department owns LinkedIn drafting and review.
 
 ## Input types
 - Raw idea or one-line thought
@@ -60,10 +60,25 @@ Once a lead magnet outline is approved in `approved/`, it becomes the
 input brief for `workflows/pdf_branding` (Codex-owned). This workflow
 stops at the outline; it does not touch PDF design or branding files.
 
-## Direct David route
-David uses the existing content_draft skill for a single requested topic and
-returns the draft and source references directly. No Hermes or department-agent
-handoff is required. Do not create queue work solely to draft content.
+## David and the Marketing Dashboard
+
+Ask David to draft a LinkedIn post about a specific business problem. David
+dispatches to the existing Marketing plan and reports the Job ID. Company Home
+→ Marketing & Growth opens the LinkedIn view of Work Queue. The Job shows the
+held draft, source quotes, the audience, intent, CTA and editorial checks.
+Operator edits stay on the same Job as a separate revision. Evidence continues
+to describe the original draft, so review claims again after editing.
+
+The default Example Company draft gives reader-facing advice from client-facing
+positioning and the diagnose-first method. Canonical marketing voice and the
+verified operator writing profile guide language. Dated offers and internal ICP
+hypotheses do not substantiate public claims. The existing publishing folder is
+the repetition source, when it contains recorded published text. Unsupported
+evidence references and other company requests stop before drafting. Missing
+proof or publishing history appears in the held review.
+
+WP3 LinkedIn methodology remains a candidate. Private runtime approval and
+public redistribution clearance are separate decisions.
 
 ## Connects to Revenue Agent
 Once a piece is in `approved/` or `published/`, its core angle (the hook,
