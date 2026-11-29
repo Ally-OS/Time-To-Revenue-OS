@@ -1,7 +1,9 @@
 """Provision, back up, rotate and roll back one hosted Core installation (one customer, one host).
 
 Standard library only. Wraps scripts/core_deploy/runtime.py; it adds no state of its own beyond the files named below.
-Nothing here needs root: it renders the systemd unit and Caddyfile for the operator to install (see docs/hosted_deployment.md).
+It renders the systemd unit, its launcher and the Caddyfile for the operator to install (see docs/hosted_deployment.md).
+Only the three service verbs (restart, stop, start of the one unit) need privilege: when not root they run as `sudo -n systemctl`,
+which the documented sudoers rule allows and nothing else.
 
 Layout under --root (default /srv/ttros):
   releases/<rev>/{release.tar,src/,venv/,ui/}   immutable per release
@@ -15,6 +17,7 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -32,6 +35,10 @@ from pathlib import Path
 HOST = re.compile(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
 REV = re.compile(r"[0-9a-f]{40}")
 SLUG = re.compile(r"[a-z][a-z0-9-]{1,30}")
+PORT = re.compile(r"[1-9][0-9]{2,4}")
+USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+HOME = re.compile(r"/[A-Za-z0-9._/-]{1,200}")
+MIN_KEEP_DAYS = 7
 UNIT = """[Unit]
 Description=TTROS Core ({slug})
 After=network-online.target
@@ -41,21 +48,31 @@ Wants=network-online.target
 Type=simple
 User={user}
 EnvironmentFile={root}/current.env
-ExecStart=${{PYTHON}} ${{RUNTIME}} --root ${{INSTANCE}} serve --release ${{RELEASE}} --ui ${{UI}} --password-file {root}/secrets/core_password --port ${{PORT}}
+ExecStart={root}/etc/run-core
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths={root} {home}/.codex
+ReadWritePaths={root} -{home}/.codex
 UMask=0077
 
 [Install]
 WantedBy=multi-user.target
 """
+LAUNCHER = """#!/bin/sh
+# Rendered by ttros_hosted.py. The values come from {root}/current.env (systemd EnvironmentFile); nothing is interpolated here.
+exec "$PYTHON" "$RUNTIME" --root "$INSTANCE" serve --release "$RELEASE" --ui "$UI" --password-file {root}/secrets/core_password --port "$PORT"
+"""
 CADDY = """{host} {{
     encode zstd gzip
+    header {{
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        Content-Security-Policy "frame-ancestors 'none'"
+        -Server
+    }}
     request_body {{
         max_size 50MB
     }}
@@ -90,9 +107,24 @@ def write_env(root: Path, values: dict, *, keep_previous=True):
     os.replace(staging, current)
 
 
+def systemctl(verb, service):
+    """The only privileged calls. Not root: `sudo -n` (the documented rule allows exactly these three verbs on this one unit)."""
+    sh(*(("sudo", "-n") if os.geteuid() else ()), "systemctl", verb, service)
+
+
 def restart(args):
     if not args.no_service:
-        sh("systemctl", "restart", args.service)
+        systemctl("restart", args.service)
+
+
+def healthy(root: Path, port: str, *, wait=30) -> bool:
+    url = f"http://127.0.0.1:{port}/api/health"
+    password = (root / "secrets/core_password").read_text().strip()
+    for _ in range(wait):
+        if request(url, password) == 200:
+            return True
+        time.sleep(1)
+    return False
 
 
 def release_dir(root: Path, release: Path, ui: Path, *, venv: bool) -> tuple[str, Path]:
@@ -100,7 +132,10 @@ def release_dir(root: Path, release: Path, ui: Path, *, venv: bool) -> tuple[str
     if not REV.fullmatch(revision):
         raise Failure("release archive does not carry a commit id")
     target = root / "releases" / revision
-    if not target.exists():
+    if target.exists():
+        if hashlib.sha256((target / "release.tar").read_bytes()).hexdigest() != hashlib.sha256(release.read_bytes()).hexdigest():
+            raise Failure("a different archive for this revision is already installed; refusing to reuse it")
+    else:
         staging = root / "releases" / f".{revision}.new"
         shutil.rmtree(staging, ignore_errors=True)
         (staging / "src").mkdir(parents=True)
@@ -122,7 +157,12 @@ def release_dir(root: Path, release: Path, ui: Path, *, venv: bool) -> tuple[str
 
 
 def decrypt(source: Path, destination: Path):
-    sh("gpg", "--batch", "--yes", "--output", destination, "--decrypt", source)
+    """A .gpg file is decrypted here; any other file was already decrypted on the owner's machine (preferred: the private key
+    never needs to be on the host)."""
+    if source.suffix == ".gpg":
+        sh("gpg", "--batch", "--yes", "--output", destination, "--decrypt", source)
+    else:
+        shutil.copyfile(source, destination)
     destination.chmod(0o600)
 
 
@@ -130,6 +170,8 @@ def provision(args):
     root = args.root.resolve()
     if not SLUG.fullmatch(args.slug) or not HOST.fullmatch(args.host):
         raise Failure("slug must be lowercase-hyphenated and host a bare lowercase DNS name")
+    if not PORT.fullmatch(str(args.port)) or not USER.fullmatch(args.user) or not HOME.fullmatch(args.home) or ".." in args.home:
+        raise Failure("port, user or home is not a plain value")
     for directory in paths(root).values():
         directory.mkdir(parents=True, exist_ok=True)
     (root / "secrets").chmod(0o700)
@@ -149,6 +191,10 @@ def provision(args):
         snapshot, checkpoint = scratch / "snapshot.tar.gz", scratch / "allocations.json"
         decrypt(args.snapshot, snapshot)
         decrypt(args.checkpoint, checkpoint)
+        found = json.loads(checkpoint.read_text()).get("lineage")
+        if found != args.expect_lineage:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise Failure(f"snapshot belongs to lineage {found}, not the expected {args.expect_lineage}; refusing to restore")
         command += ["--snapshot", snapshot, "--allocation-checkpoint", checkpoint]
     try:
         sh(*command)
@@ -161,11 +207,14 @@ def provision(args):
     (etc / f"ttros-core-{args.slug}.service").write_text(
         UNIT.format(slug=args.slug, user=args.user, root=root, home=args.home))
     (etc / "Caddyfile").write_text(CADDY.format(host=args.host, port=args.port))
+    launcher = etc / "run-core"
+    launcher.write_text(LAUNCHER.format(root=root))
+    launcher.chmod(0o755)
+    # The candidate is recorded; nothing is activated until `switch candidate`, after the unit and Caddyfile are installed.
+    (root / "candidate.env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
     if args.activate:
         write_env(root, env)
         restart(args)
-    else:
-        (root / "candidate.env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
     print(json.dumps({"instance": str(instance), "revision": revision, "password_file": str(password),
                       "activated": args.activate}))
 
@@ -180,6 +229,8 @@ def switch(args):
         raise Failure("recorded installation directory is missing")
     write_env(root, values)
     restart(args)
+    if not args.no_service and not healthy(root, values["PORT"]):
+        raise Failure(f"{values['INSTANCE']} did not become healthy; run `switch previous` to roll back")
     print(f"active: {values['INSTANCE']}")
 
 
@@ -198,6 +249,8 @@ def ping(url, suffix=""):
 def backup(args):
     """Stop the service (it holds the installation lock), snapshot, restart, encrypt to the owner's public key, upload."""
     root = args.root.resolve()
+    if args.keep_days < MIN_KEEP_DAYS:
+        raise Failure(f"--keep-days must be at least {MIN_KEEP_DAYS}: a short window would delete the backups just made")
     env = read_env(root / "current.env")
     out = root / "backups" / stamp()
     out.mkdir(mode=0o700)
@@ -206,7 +259,7 @@ def backup(args):
     stopped = False
     try:
         if not args.no_service:
-            sh("systemctl", "stop", args.service)
+            systemctl("stop", args.service)
             stopped = True
         sh(*base, "backup", plain)
         sh(*base, "checkpoint", "--snapshot", plain, checkpoint)
@@ -216,7 +269,7 @@ def backup(args):
         raise
     finally:
         if stopped:
-            sh("systemctl", "start", args.service)
+            systemctl("start", args.service)
     try:
         for source in (plain, checkpoint):
             sh("gpg", "--batch", "--yes", "--trust-model", "always", "--recipient", args.recipient,
@@ -228,6 +281,8 @@ def backup(args):
         sh("rclone", "check", "--one-way", out, destination)
         sh("rclone", "delete", "--min-age", f"{args.keep_days}d", f"{args.remote.rstrip('/')}/{lineage}")
     except BaseException:
+        for source in (plain, checkpoint):
+            source.unlink(missing_ok=True)  # never leave an unencrypted snapshot behind
         ping(args.ping, "/fail")
         raise
     for old in sorted(p for p in (root / "backups").iterdir() if p.is_dir())[:-args.keep_local]:
@@ -301,8 +356,9 @@ def main():
     p.add_argument("--home", default="/home/operator")
     p.add_argument("--snapshot", type=Path, help="encrypted snapshot to restore (fresh host or upgrade)")
     p.add_argument("--checkpoint", type=Path, help="encrypted allocation checkpoint for that snapshot")
+    p.add_argument("--expect-lineage", help="installation lineage the snapshot must belong to (required with --snapshot)")
     p.add_argument("--no-venv", action="store_true", help="use the current interpreter (tests only)")
-    p.add_argument("--no-activate", dest="activate", action="store_false")
+    p.add_argument("--activate", action="store_true", help="activate immediately (otherwise `switch candidate` does, once the unit is installed)")
     p.set_defaults(func=provision)
     p = commands.add_parser("switch")
     p.add_argument("to", choices=("previous", "candidate"))
@@ -322,6 +378,8 @@ def main():
     args = parser.parse_args()
     if args.command == "provision" and bool(args.snapshot) != bool(args.checkpoint):
         parser.error("--snapshot and --checkpoint go together")
+    if args.command == "provision" and args.snapshot and not args.expect_lineage:
+        parser.error("--expect-lineage is required with --snapshot, so one customer's backup cannot be restored as another's")
     try:
         args.func(args)
     except (Failure, subprocess.CalledProcessError, OSError, KeyError, ValueError) as error:

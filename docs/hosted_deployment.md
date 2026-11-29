@@ -2,7 +2,8 @@
 
 Smallest secure installation: one Linux VM per customer, Core behind Caddy (automatic TLS), one HTTP password, one
 Business Brain, the customer's own model subscription. No shared tenancy. `scripts/core_deploy/hosted/ttros_hosted.py`
-is standard-library Python over the already-accepted `scripts/core_deploy/runtime.py`; it needs no root itself.
+is standard-library Python over the already-accepted `scripts/core_deploy/runtime.py`. It runs as the unprivileged `operator`
+user; only `systemctl restart|stop|start` of the one unit is privileged (see the sudoers rule in section 3).
 
 Frontend: never run the Vite dev server in public. `build_release.sh` builds `ui.tar.gz` (production bundle) from the
 release archive; the gateway serves it as static files.
@@ -21,10 +22,16 @@ DNS: an A/AAAA record for the customer hostname pointing at the host.
 
 ## 3. Provision
     sudo -u operator python3 ttros_hosted.py --root /srv/ttros provision --slug <slug> --host <host> \
-        --release release.tar --ui ui.tar.gz
+        --release release.tar --ui ui.tar.gz                     # records the candidate; activates nothing
     install -m 644 /srv/ttros/etc/ttros-core-<slug>.service /etc/systemd/system/ttros-core.service
     install -m 644 /srv/ttros/etc/Caddyfile /etc/caddy/Caddyfile
-    systemctl daemon-reload && systemctl enable --now ttros-core && systemctl reload caddy
+    echo 'operator ALL=(root) NOPASSWD: /usr/bin/systemctl restart ttros-core, /usr/bin/systemctl stop ttros-core, /usr/bin/systemctl start ttros-core' \
+        > /etc/sudoers.d/ttros-core && chmod 440 /etc/sudoers.d/ttros-core && visudo -cf /etc/sudoers.d/ttros-core
+    systemctl daemon-reload && systemctl enable ttros-core && systemctl reload caddy
+    sudo -u operator python3 ttros_hosted.py --root /srv/ttros switch candidate   # starts it and waits for /api/health
+The unit starts `/srv/ttros/etc/run-core`, a launcher rendered at provision time that reads the active installation from
+`current.env` (systemd does not allow a variable as the first word of `ExecStart`). The sudoers rule is the only privilege the
+operator user holds; it cannot start or stop any other unit.
 The password is in `/srv/ttros/secrets/core_password` (user `operator`). Share it with the customer through their own
 password manager, never by chat or email.
 
@@ -35,7 +42,10 @@ Without a login David refuses (`quota_unavailable`, zero model calls); there is 
 
 ## 5. Encrypted off-host backup (nightly)
 Create the key pair on the owner's machine, never on the host: `gpg --quick-gen-key backup-<slug>@<owner-domain>`,
-export only the public key to the host (`gpg --import`), keep the private key and its passphrase offline.
+export only the public key to the host (`gpg --import`), keep the private key and its passphrase offline. The private key
+is never imported on the host (see section 6).
+Use a bucket with versioning or object lock, and credentials scoped to this customer's prefix. A host that can delete its own
+history can be used to destroy it; `--keep-days` below 7 is refused by the tool, but only the provider can enforce write-once.
     rclone config                                  # S3-compatible bucket, credentials scoped to this customer's prefix
     echo '17 3 * * * operator TTROS_BACKUP_PING_URL=<dead-man URL> python3 /srv/ttros/ttros_hosted.py --root /srv/ttros backup --recipient <keyid> --remote <remote>:<bucket>/<slug>' > /etc/cron.d/ttros-backup
 Each run stops the service for seconds (the runtime holds the installation lock), snapshots, restarts, encrypts the snapshot
@@ -43,10 +53,14 @@ and its allocation checkpoint to the public key, uploads and verifies, prunes re
 the dead-man URL. A missed or failed run alerts.
 
 ## 6. Fresh-host restore
-On the new host (steps 1-2 done) fetch a backup folder with `rclone copy <remote>:<bucket>/<slug>/<lineage>/<stamp> ./b`, import the
-private key, then provision with `--snapshot b/snapshot.tar.gz.gpg --checkpoint b/allocations.json.gpg`. Lineage, Brain Git history,
-uploads and the Job-ID allocator carry over; a fresh password is issued, so the old credential no longer works.
-Repoint DNS, then run the probe. Rehearse once before the customer goes live.
+Decrypt on the owner's machine, where the private key lives: `rclone copy <remote>:<bucket>/<slug>/<lineage>/<stamp> ./b`, then
+`gpg --decrypt` both files and copy the two plain files to the new host over ssh (steps 1-2 done there). Provision with
+`--snapshot snapshot.tar.gz --checkpoint allocations.json --expect-lineage <lineage>`; the tool refuses a snapshot whose lineage
+differs, so one customer's backup cannot be restored as another's, and removes its scratch copy. (A `.gpg` file is also accepted
+if the key is deliberately imported on the host for the restore; remove it afterwards.) Then `switch candidate`.
+Lineage, Brain Git history, uploads and the Job-ID allocator carry over; a fresh password is issued, so the old credential no
+longer works. Do not leave the old host running: two live copies of one lineage would diverge. Repoint DNS, then run the probe.
+Rehearse once before the customer goes live.
 
 ## 7. Outage monitoring (independent of the host)
 - External HTTPS monitor on a different provider, expect status 401 on `https://<host>/` (proves DNS, TLS, proxy and gateway).
@@ -61,11 +75,18 @@ provider console, then `rclone config update`.
 
 ## 9. Upgrade and rollback
     ttros_hosted.py backup ...                                    # fresh encrypted snapshot first
-    ttros_hosted.py provision ... --release new.tar --ui new-ui.tar.gz --no-activate --snapshot <decrypted-or-gpg> --checkpoint <...>
-    ttros_hosted.py switch candidate      # service points at the new installation
+    ttros_hosted.py provision ... --release new.tar --ui new-ui.tar.gz --snapshot <plain> --checkpoint <plain> --expect-lineage <lineage>
+    ttros_hosted.py switch candidate      # service points at the new installation; fails loudly if it does not become healthy
     ttros_hosted.py switch previous       # rollback: the old installation directory is untouched
 Data written after the switch is not in the old installation; take a backup before rolling back if it matters. Core releases
 are replacement-only (no schema migration).
+
+## Open gates (not fixed by this tooling)
+- Snapshots are encrypted to a public key but not signed: a host that holds the bucket credentials can write a forged snapshot
+  alongside the real ones. Mitigation today: object lock/versioning, and choosing the restore stamp from the owner's own record.
+- `requirements-core.lock` has no hashes and `SHA256SUMS` is unsigned: build on a trusted machine and verify the sums out of band.
+- One shared HTTP password per installation: no per-user audit and no rate limit. Treat it as a single-operator credential.
+- Not exercised on a real host: TLS issuance, the rendered unit under the real systemd, polkit/sudo, rclone against a real bucket.
 
 ## Limits
 Single operator per installation. Connections ship empty: each customer links their own accounts (Composio CLI must be
