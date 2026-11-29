@@ -249,3 +249,15 @@ def test_provision_refuses_an_archive_that_is_not_the_one_recorded_at_build_time
         with pytest.raises(hosted.Failure, match="does not match the digest"):
             hosted.provision(args)
         assert not (tmp_path / "srv").exists(), "nothing is created before the digests are checked"
+
+
+def test_initial_access_can_be_restricted_to_named_addresses_without_touching_issuance():
+    open_text = hosted.caddyfile("a.example.com", "8010")
+    assert open_text == hosted.CADDY.format(host="a.example.com", port="8010") and "remote_ip" not in open_text
+    text = hosted.caddyfile("a.example.com", "8010", ["203.0.113.7", "198.51.100.0/24", "2001:db8::1"])
+    assert "@outside not remote_ip 203.0.113.7/32 198.51.100.0/24 2001:db8::1/128" in text
+    assert text.index("respond 403") < text.index("reverse_proxy 127.0.0.1:8010")
+    assert text.count("{") == text.count("}") and text.startswith("a.example.com {") and "X-Content-Type-Options nosniff" in text
+    for bad in ("not-an-address", "203.0.113.7; respond 200", "*", "", "1.2.3.4/33"):
+        with pytest.raises(ValueError):
+            hosted.caddyfile("a.example.com", "8010", [bad])

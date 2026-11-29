@@ -33,6 +33,10 @@ DNS: an A/AAAA record for the customer hostname pointing at the host.
         > /etc/sudoers.d/ttros-core && chmod 440 /etc/sudoers.d/ttros-core && visudo -cf /etc/sudoers.d/ttros-core
     systemctl daemon-reload && systemctl enable ttros-core && systemctl reload caddy
     sudo -u operator python3 ttros_hosted.py --root /srv/ttros switch candidate   # starts it and waits for /api/health
+Restricted initial access: add `--allow-ip <address-or-cidr>` (repeatable) to `provision`. The rendered Caddyfile then answers 403 to every
+other client address and proxies only the listed ones, while Caddy's own certificate issuance and renewal (which run before any site
+handler) keep working. Do not close ports 80/443 at the firewall for this: that stops issuance and renewal. While restricted, an external
+monitor sees 403, not 401; add its addresses or accept the 403 until general availability, then re-run `provision` without the flag.
 The unit starts `/srv/ttros/etc/run-core`, a launcher rendered at provision time that reads the active installation from
 `current.env` (systemd does not allow a variable as the first word of `ExecStart`). The sudoers rule is the only privilege the
 operator user holds; it cannot start or stop any other unit.

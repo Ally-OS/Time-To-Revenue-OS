@@ -18,6 +18,7 @@ import argparse
 import base64
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -79,6 +80,19 @@ CADDY = """{host} {{
     reverse_proxy 127.0.0.1:{port}
 }}
 """
+
+
+def caddyfile(host: str, port: str, allow=()) -> str:
+    """The site block. With `allow`, only those client addresses reach the application; everyone else gets 403 from the proxy. Certificate
+    issuance and renewal are handled by Caddy before any site handler, so they keep working while access is restricted."""
+    text = CADDY.format(host=host, port=port)
+    if not allow:
+        return text
+    networks = " ".join(str(ipaddress.ip_network(item, strict=False)) for item in allow)
+    first, *inner, last = text.splitlines()
+    body = "\n".join("    " + line if line else line for line in inner)
+    return (f"{first}\n    @outside not remote_ip {networks}\n    handle @outside {{\n        respond 403\n    }}\n"
+            f"    handle {{\n{body}\n    }}\n{last}\n")
 
 
 class Failure(Exception):
@@ -219,7 +233,7 @@ def provision(args):
     etc.mkdir(exist_ok=True)
     (etc / f"ttros-core-{args.slug}.service").write_text(
         UNIT.format(slug=args.slug, user=args.user, root=root, home=args.home))
-    (etc / "Caddyfile").write_text(CADDY.format(host=args.host, port=args.port))
+    (etc / "Caddyfile").write_text(caddyfile(args.host, args.port, getattr(args, "allow_ip", None) or ()))
     launcher = etc / "run-core"
     launcher.write_text(LAUNCHER.format(root=root))
     launcher.chmod(0o755)
@@ -375,6 +389,8 @@ def main():
     p.add_argument("--ui", type=Path, required=True)
     p.add_argument("--release-sha256", required=True, help="sha256 of release.tar as recorded by build_release.sh on the build machine")
     p.add_argument("--ui-sha256", required=True, help="sha256 of ui.tar.gz as recorded by build_release.sh on the build machine")
+    p.add_argument("--allow-ip", action="append", metavar="ADDRESS_OR_CIDR",
+                   help="restrict the public site to these client addresses (repeatable); leave out for general availability")
     p.add_argument("--port", default="8010")
     p.add_argument("--user", default="operator")
     p.add_argument("--home", default="/home/operator")
