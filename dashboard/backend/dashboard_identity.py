@@ -40,6 +40,12 @@ def private_response(response: Response):
     response.headers['X-Content-Type-Options'] = 'nosniff'
 
 
+# Set only by the hosted Core gateway, in the ASGI scope, after it has verified its own credential and request origin. A scope key
+# cannot be sent by a client, unlike a header, and an unproxied backend never has it.
+CORE_OWNER_SCOPE_KEY = 'ttros_core_owner'
+CORE_OWNER_USER = 'installation-owner'
+
+
 class Identity:
     def __init__(self, root: Path, *, local=False):
         self.local = local
@@ -115,7 +121,8 @@ class Identity:
     def csrf(self, req):
         # Mutations require an exact origin, including the port. The explicit
         # header permits same-origin scripts; cross-site forms cannot supply it.
-        if req.headers.get('x-ttros-connections') != '1' or req.headers.get('origin') not in (None, self.origin):
+        gateway_owner = req.scope.get(CORE_OWNER_SCOPE_KEY) is True  # the gateway already matched the origin to its one public host
+        if req.headers.get('x-ttros-connections') != '1' or (not gateway_owner and req.headers.get('origin') not in (None, self.origin)):
             raise HTTPException(403, 'Same-origin Dashboard request required')
         if req.headers.get('sec-fetch-site', 'same-origin') not in ('same-origin', 'none'):
             raise HTTPException(403, 'Cross-site request refused')
@@ -130,6 +137,12 @@ class Identity:
             raise HTTPException(401, 'Session expired; sign in again')
         if allow_local and self.local and req.client.host in ('127.0.0.1', '::1', 'testclient') and req.url.hostname in ('localhost', '127.0.0.1', 'testserver'):
             return dict(user='local-operator', workspace='local-preview', email='', method='local_preview')
+        if req.scope.get(CORE_OWNER_SCOPE_KEY) is True:
+            # A hosted installation has exactly one owner: whoever passed the gateway credential for this installation.
+            with self.db() as db:
+                db.execute('INSERT OR IGNORE INTO users VALUES(?,?)', (CORE_OWNER_USER, 'owner@installation.invalid'))
+                db.execute('INSERT OR IGNORE INTO memberships VALUES(?,?)', (CORE_OWNER_USER, 'ttros-operator'))
+            return dict(user=CORE_OWNER_USER, workspace='ttros-operator', email='', method='core_gateway')
         from remote_pc import require_operator
         # Reuse the existing verified Access/Tailscale operator gate. Its
         # Remote-PC-specific intention header is supplied by this authenticated

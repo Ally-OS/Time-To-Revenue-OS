@@ -61,7 +61,8 @@ async def app(scope, receive, send):
     ):
         response = Response(status_code=403)
     elif scope["path"].startswith("/api/"):
-        await api(scope, receive, send)
+        # Only this branch marks the request as the installation owner, and only after every check above has passed.
+        await api({**scope, "ttros_core_owner": True}, receive, send)
         return
     elif scope["path"].startswith("/assets/"):
         try:
