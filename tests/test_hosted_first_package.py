@@ -103,3 +103,19 @@ def test_a_release_without_the_explicit_headers_or_the_gateway_marker_is_refused
     for forged in ({"x-ttros-core-owner": "1"}, {"cf-access-authenticated-user-email": "owner@example.com"}):
         assert unmarked.post("/api/agents/release", json=command(a.root), headers={**EXPLICIT, **forged}).status_code in (401, 403)
     assert registry.load(a.root)["agents"]["shared.brain_retrieve"]["state"] == "candidate"
+
+
+def test_the_hosted_owner_cannot_release_a_package_that_can_call_a_model(release_api):
+    a, owner, _ = release_api
+    names = ("marketing.linkedin_post", "shared.planner", "website.manager", "crm.followup_draft")
+    unrelease(a.root, *names)
+    for name in names:
+        agent = f"{name}@0.1.0"
+        before = "candidate"
+        refused = owner.post("/api/agents/release", json=command(a.root, agent), headers=EXPLICIT).json()
+        assert refused["promoted"] is False and "deterministic tools" in refused["reason"], name
+        assert registry.load(a.root)["agents"][name]["state"] == before == "candidate"
+    unknown = owner.post("/api/agents/release", json={"agent": "no.such@0.1.0", "state": "canary", "package_sha256": "0" * 64},
+                         headers=EXPLICIT).json()
+    assert unknown["promoted"] is False
+    assert owner.post("/api/agents/release", json=command(a.root), headers=EXPLICIT).json()["promoted"] is True   # the tool still works
