@@ -265,7 +265,7 @@ def backend_env(root: Path, release: Path, password: Path, ui: Path, home: str) 
         "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
         "TTROS_GRAPHIFY_ROOT": str(workspace / "graphify-brain"),
     }
-    graphify = release / "graphify/bin/python"
+    graphify = release.parent / "graphify/bin/python"  # release is releases/<rev>/release.tar
     if graphify.is_file():  # source intake rebuilds the Brain graph in its write transaction and needs this runtime
         env["TTROS_GRAPHIFY_PYTHON"] = str(graphify)
     if os.environ.get("TTROS_CORE_PUBLIC_HOST"):

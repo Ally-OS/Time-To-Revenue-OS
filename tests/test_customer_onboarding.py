@@ -658,7 +658,7 @@ RESTORE_CONTRACT = (
 )
 
 _RUNTIME = Path(__file__).resolve().parents[1] / "scripts/core_deploy/runtime.py"
-if _RUNTIME.is_file():  # in Core the real hosted contract is used, so the list and this test can never drift apart
+if _RUNTIME.is_file() and _RUNTIME.with_name("hosted").is_dir():  # in Core the real hosted contract is used, so the list and this test can never drift apart
     import importlib.util
 
     _spec = importlib.util.spec_from_file_location("core_runtime_contract_onboarding", _RUNTIME)

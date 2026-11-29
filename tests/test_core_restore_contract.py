@@ -53,15 +53,16 @@ def test_onboarding_state_survives_a_snapshot_byte_for_byte_and_nothing_else_doe
 
 
 def test_backend_environment_points_at_the_release_graphify_runtime_and_a_durable_graph_store(tmp_path):
-    root, release = tmp_path / "root", tmp_path / "release"
-    (release / "graphify/bin").mkdir(parents=True)
-    (release / "graphify/bin/python").write_text("#!/bin/sh\n")
+    root, directory = tmp_path / "root", tmp_path / "releases" / ("a" * 40)
+    (directory / "graphify/bin").mkdir(parents=True)
+    (directory / "graphify/bin/python").write_text("#!/bin/sh\n")
+    release = directory / "release.tar"  # the runtime is handed the archive path; the runtimes sit beside it
     password, ui = tmp_path / "pw", tmp_path / "ui"
     env = runtime.backend_env(root, release, password, ui, "/tmp/throwaway-home")
-    assert env["TTROS_GRAPHIFY_PYTHON"] == str(release / "graphify/bin/python")
+    assert env["TTROS_GRAPHIFY_PYTHON"] == str(directory / "graphify/bin/python")
     assert env["TTROS_GRAPHIFY_ROOT"] == str(root / "workspace/graphify-brain")  # not under the throwaway HOME
     assert env["HOME"] == "/tmp/throwaway-home" and "TTROS_GRAPHIFY_PYTHON" in env
-    bare = runtime.backend_env(root, tmp_path / "no-graphify", password, ui, "/tmp/h")
+    bare = runtime.backend_env(root, tmp_path / "no-graphify" / "release.tar", password, ui, "/tmp/h")
     assert "TTROS_GRAPHIFY_PYTHON" not in bare  # an unprovisioned release says nothing rather than pointing at a missing file
 
 
