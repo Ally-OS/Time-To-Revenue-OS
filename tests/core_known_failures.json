@@ -1,5 +1,5 @@
 {
-  "note": "Known failures in this alpha. The Python ones depend on the originating deployment's host (Windows interop, live Claude/Composio/Drive state) and also fail in its own tree; none is caused by a known defect in Core's own logic. test_af01_browser_recovery_and_portability needs Playwright's Chromium (run `playwright install chromium`); it passes where the browser is installed.",
+  "note": "Known failures in this alpha. The Python ones depend on the originating deployment's host (Windows interop, live Claude/Composio/Drive state) and also fail in its own tree; none is caused by a known defect in Core's own logic. test_af01_browser_recovery_and_portability and test_david_interaction's browser test need Playwright's Chromium: the CI full-suite job installs it and scripts/run_core_tests.sh passes the real user's browser location through the isolated HOME; both pass where the browser is installed.",
   "python_tests_failing_in_a_clean_checkout": [
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_entity_view_bound_refuses_to_hide_truncation",
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_mcp_and_host_boundary",

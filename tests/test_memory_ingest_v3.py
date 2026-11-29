@@ -157,7 +157,7 @@ class V3ValidationTests(V3Base):
             "package file size": lambda m: m["package_files"][1].update(size_bytes=1),
             "output sha": lambda m: m["outputs"][1].update(sha256="0" * 64),
             "output size": lambda m: m["outputs"][1].update(size_bytes=1),
-            "source sha": lambda m: m["source"].update(sha256="1" + SHA[1:]),
+            "source sha": lambda m: m["source"].update(sha256=("2" if SHA[0] == "1" else "1") + SHA[1:]),
             "source size": lambda m: m["source"].update(size_bytes=1),
         }
         for label, mutate in cases.items():

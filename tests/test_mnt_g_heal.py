@@ -18,6 +18,7 @@ class MountHealSafetyTests(unittest.TestCase):
             (root / 'fstab').write_text(fstab)
             script = SCRIPT.read_text().replace('/proc/self/mountinfo', str(root / 'mountinfo'))
             script = script.replace('/etc/fstab', str(root / 'fstab'))
+            script = script.replace('cd /mnt/c &&', f'cd {root} &&')  # the real script asks Windows from /mnt/c; this host may have none
             (root / 'heal').write_text(script)
             # Replace only external commands; shell control flow and awk are real.
             commands = {
