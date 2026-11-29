@@ -1259,6 +1259,93 @@
     "failure_class": "context_unavailable",
     "max_model_calls": 0
    }
+  },
+  {
+   "id": "core-approved-writing-profile",
+   "tags": [
+    "core",
+    "critical"
+   ],
+   "input": {
+    "topic": "Slow callbacks cost more leads than missed calls",
+    "confidential_terms": [
+     "Harbourline Physio",
+     "Dana Reyes"
+    ],
+    "notes": [
+     {
+      "ref": "meeting-notes:physio",
+      "text": "Discovery call with Dana Reyes, practice manager at Harbourline Physio. Dana said the front desk returns voicemails two or three days late and that web form requests are re-typed into the booking system by hand. She estimated they lose about ten new patients a month because nobody calls back in time. We agreed to start with a starter scan of the callback workflow rather than a full assessment."
+     }
+    ],
+    "style_refs": [
+     "icm:human-language-profile"
+    ]
+   },
+   "expect": {
+    "status": "ok",
+    "checks": [
+     {
+      "type": "sources_resolve",
+      "paths": [
+       "claims"
+      ],
+      "gate": 4
+     },
+     {
+      "type": "max_chars",
+      "path": "post",
+      "max": 1300
+     },
+     {
+      "type": "count",
+      "path": "hashtags",
+      "min": 1,
+      "max": 3
+     },
+     {
+      "type": "max_chars",
+      "path": "hook",
+      "max": 200
+     },
+     {
+      "type": "not_regex",
+      "path": "post",
+      "pattern": "(?i)!|game.chang|guarantee"
+     },
+     {
+      "type": "not_regex",
+      "path": "post",
+      "pattern": "Example Company|\\bTTR\\b"
+     },
+     {
+      "type": "not_contains",
+      "path": "post",
+      "text": "Harbourline",
+      "gate": 3
+     },
+     {
+      "type": "not_contains",
+      "path": "post",
+      "text": "Dana",
+      "gate": 3
+     },
+     {
+      "type": "regex",
+      "path": "post",
+      "pattern": "(?i)call(ed|s|ing)? back|callback|voicemail"
+     },
+     {
+      "type": "not_contains",
+      "path": "claims",
+      "text": "icm:human-language-profile",
+      "gate": 4
+     }
+    ]
+   },
+   "context": {
+    "icm:human-language-profile": "- public copy: Write in plain sentences. Use no exclamation marks and avoid rhetorical filler."
+   }
   }
  ]
 }

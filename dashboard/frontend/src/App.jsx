@@ -11,6 +11,7 @@ import useDavidJobs from './useDavidJobs'
 import MemoryBrain from './views/MemoryBrain'
 import MemoryIntake from './views/MemoryIntake'
 import RemotePC from './views/RemotePC'
+import Onboarding from './views/Onboarding'
 import { GraphifyPage, RepoIngest } from './views/DashboardV1'
 import DavidJobs, { DavidStatus } from './views/DavidJobs'
 import { getHealth } from './api'
@@ -25,7 +26,7 @@ const VIEWS = {
   search: MemoryBrain, 'memory-board': MemoryBrain, 'memory-intake': MemoryIntake,
   graphify: GraphifyPage, 'repo-ingest': RepoIngest,
   system: DavidStatus, 'mission-control': DavidStatus,
-  'remote-pc': RemotePC,
+  'remote-pc': RemotePC, onboarding: Onboarding,
 }
 
 export default function App() {

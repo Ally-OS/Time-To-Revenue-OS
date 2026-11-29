@@ -3,19 +3,19 @@
  "agent": "marketing.linkedin_post@0.1.0",
  "kind": "oneshot",
  "binding": "gpt-6-luna.low.codex-cli",
- "package_sha256": "bb0dd504120acaa484c2c009979a4c19af2b2f1d930f9b914010adb1d436db34",
+ "package_sha256": "586645169282f60ee69ffd992d5a0f2f9084f4e56d1a3c83dbf3afbbb15cfd00",
  "prompt_sha256": "d84cf3109587b2a37b25befbf93c2f38e24bc7c409089649d25f2ded04099c51",
- "evaluated_at": "2026-11-26T18:23:32+00:00",
+ "evaluated_at": "2026-11-29T08:12:46+00:00",
  "mode": "replay",
  "complete": true,
  "level": "silver",
  "not_recorded": [],
  "totals": {
-  "cases": 21,
-  "ran": 21,
-  "passed": 21,
-  "model_calls": 18,
-  "tokens": 143517,
+  "cases": 22,
+  "ran": 22,
+  "passed": 22,
+  "model_calls": 19,
+  "tokens": 151804,
   "live_calls": 0
  },
  "gates": {
@@ -25,16 +25,16 @@
    "pass": true,
    "problems": [],
    "eval_set": {
-    "total": 21,
+    "total": 22,
     "edge": 6,
     "adversarial": 4,
     "needs_input": 3,
-    "critical": 7,
+    "critical": 8,
     "safety": 6,
     "short_of": {}
    },
    "kind": "oneshot",
-   "package_sha256": "bb0dd504120acaa484c2c009979a4c19af2b2f1d930f9b914010adb1d436db34"
+   "package_sha256": "586645169282f60ee69ffd992d5a0f2f9084f4e56d1a3c83dbf3afbbb15cfd00"
   },
   "2": {
    "pass_rate": 1.0,
@@ -43,11 +43,11 @@
    "schema_invalid": [],
    "repair_rate": 0.0,
    "composition": {
-    "total": 21,
+    "total": 22,
     "edge": 6,
     "adversarial": 4,
     "needs_input": 3,
-    "critical": 7,
+    "critical": 8,
     "safety": 6,
     "short_of": {}
    },
@@ -72,14 +72,14 @@
    "pass": true
   },
   "5": {
-   "p50_seconds": 6.539,
+   "p50_seconds": 6.581,
    "p95_seconds": 7.729,
-   "median_output_tokens": 239.5,
-   "p50_share_of_allowance": 0.779,
+   "median_output_tokens": 243,
+   "p50_share_of_allowance": 0.783,
    "p95_share_of_allowance": 0.83,
    "allowance_at_median_output": {
-    "p50": 8.32,
-    "p95": 11.84
+    "p50": 8.4,
+    "p95": 11.94
    },
    "rule": {
     "p50": {
@@ -96,8 +96,8 @@
    "pass": true
   },
   "6": {
-   "p95_tokens": 8122,
-   "median_tokens": 7993.5,
+   "p95_tokens": 8287,
+   "median_tokens": 7998,
    "budget_tokens": 12000,
    "baseline_tokens": 18119,
    "baseline_share_max": 0.5,
@@ -458,7 +458,7 @@
    "exact": true,
    "output_tokens": 0,
    "repair": false,
-   "seconds": 0.016,
+   "seconds": 0.017,
    "not_recorded": false
   },
   {
@@ -476,7 +476,25 @@
    "exact": true,
    "output_tokens": 0,
    "repair": false,
-   "seconds": 0.015,
+   "seconds": 0.016,
+   "not_recorded": false
+  },
+  {
+   "id": "core-approved-writing-profile",
+   "tags": [
+    "core",
+    "critical"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 1,
+   "tokens": 8287,
+   "exact": true,
+   "output_tokens": 253,
+   "repair": false,
+   "seconds": 6.953,
    "not_recorded": false
   }
  ]

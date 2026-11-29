@@ -20,6 +20,7 @@ import {
   needsAttention,
 } from '../jobPresentation'
 import { persistDraft } from '../askDavidState'
+import { showSetupBanner } from '../onboardingState'
 import { getCrmHome, getWebsiteProjects } from '../api'
 import { DEPARTMENTS, crmAttentionLabel, severityTone, websiteStatus } from '../commandCentreState'
 import { SourceLink } from './CrmSales'
@@ -144,8 +145,20 @@ function JobRow({ job, onNavigate }) {
     </button>
   )
 }
+// First-run state from the installation, never a remembered value. A configured company is never nagged.
+function useSetup() {
+  const [setup, setSetup] = useState(null)
+  useEffect(() => {
+    let alive = true
+    fetch('/api/setup/status').then(r => (r.ok ? r.json() : null)).then(data => alive && setSetup(data)).catch(() => {})
+    return () => { alive = false }
+  }, [])
+  return setup
+}
+
 export default function CompanyHome({ jobsState, onNavigate }) {
   const state = jobsState
+  const setup = useSetup()
   const centre = useCommandCentre()
   const signals = jobSignals(state.jobs)
   const known = !state.loading && (!state.error || state.fetchedAt)
@@ -154,7 +167,7 @@ export default function CompanyHome({ jobsState, onNavigate }) {
     new Intl.DateTimeFormat('en', {
       hour: 'numeric',
       hourCycle: 'h23',
-      timeZone: 'America/Vancouver',
+      timeZone: setup?.onboarding?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
     }).format(new Date()),
   )
   const greeting =
@@ -169,6 +182,11 @@ export default function CompanyHome({ jobsState, onNavigate }) {
   }
   return (
     <div className="company-home">
+      {showSetupBanner(setup) && <section className="home-setup" aria-label="Finish setup">
+        <div><strong>{setup.onboarding.started ? 'Finish setting up your business assistant' : 'Let’s set up your business assistant'}</strong>
+          <p>It takes a few minutes. You can stop and carry on later.</p></div>
+        <button className="home-setup-action" onClick={() => onNavigate('onboarding')}>{setup.onboarding.started ? 'Continue setup' : 'Start setup'} <ArrowRight size={14} aria-hidden="true" /></button>
+      </section>}
       <div className="home-hero">
         <div>
           <p className="eyebrow">YOUR COMPANY AT A GLANCE</p>

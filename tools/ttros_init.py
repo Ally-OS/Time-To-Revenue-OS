@@ -66,7 +66,9 @@ def skeleton() -> dict[str, str]:
                                    "status: unconfigured\n"),
     }
     for path, (note_id, title, desc) in NAV.items():
-        files[path] = _note(note_id, "index", title, desc)
+        # The Brain writer reads these lists before every write; an empty list is the honest "nothing retired yet".
+        extra = "retired_paths: []\nretired_prefixes: []\n" if path == "index/HISTORY.md" else ""
+        files[path] = _note(note_id, "index", title, desc, extra)
     return files
 
 

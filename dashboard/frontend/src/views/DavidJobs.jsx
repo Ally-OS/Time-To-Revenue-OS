@@ -103,6 +103,48 @@ function AutomationDetail({ rule, onOpenJob, onRefresh }) {
   )
 }
 
+function BrandPackage({ draft }) {
+  const { package: pack, review } = draft
+  const images = pack.files.filter(file => file.media_type === 'image/png')
+  return (
+    <section className="job-result-block" aria-label="Branded package">
+      <h3>Branded package · Held for review</h3>
+      <dl className="detail-meta">
+        <div><dt>Brand revision</dt><dd className="mono">{pack.brand.revision.slice(0, 12)} · {pack.brand.status}</dd></div>
+        <div><dt>Formats</dt><dd>{pack.formats.join(', ')}</dd></div>
+        <div><dt>Publication</dt><dd>Not published. Nothing was sent.</dd></div>
+      </dl>
+      {pack.brand.status !== 'approved' && (
+        <p className="data-notice warning">This brand revision is a candidate. The images carry a review marker.</p>
+      )}
+      {review?.claim_review && <p>{review.claim_review}</p>}
+      <ul>
+        {pack.files.map(file => (
+          <li key={file.name}>
+            <a className="text-link" href={file.href} target="_blank" rel="noreferrer">{file.name}</a>
+            <small className="mono"> SHA-256 {file.sha256.slice(0, 12)}</small>
+          </li>
+        ))}
+      </ul>
+      {images.length > 0 && (
+        <div className="grid grid-cols-3 gap-2">
+          {images.slice(0, 6).map(file => (
+            <a key={file.name} href={file.href} target="_blank" rel="noreferrer">
+              <img src={file.href} alt={`Preview of ${file.name}`} loading="lazy" className="w-full rounded border border-softgraph" />
+            </a>
+          ))}
+        </div>
+      )}
+      {[...(pack.brand.gaps || []), ...pack.limitations].length > 0 && (
+        <details>
+          <summary>Brand gaps and limits</summary>
+          <ul>{[...(pack.brand.gaps || []), ...pack.limitations].map(message => <li key={message}>{message}</li>)}</ul>
+        </details>
+      )}
+    </section>
+  )
+}
+
 function JobDetail({ id, onBack, onOpenJob }) {
   const [state, setState] = useState({ loading: true })
   const [attempt, setAttempt] = useState(0)
@@ -137,6 +179,7 @@ function JobDetail({ id, onBack, onOpenJob }) {
     }
   }, [id, attempt])
   const job = state.job
+  const draft = job?.result?.output?.value
   return (
     <section className="editorial-card job-detail">
       <button className="text-link" onClick={onBack}>
@@ -198,6 +241,7 @@ function JobDetail({ id, onBack, onOpenJob }) {
             )}
           </dl>
           {job.detail && <p className="data-notice warning">{job.detail}</p>}
+          {draft?.package && <BrandPackage draft={draft} />}
           <h3>Result</h3>
           {job.result ? (
             <p className="result-copy">
