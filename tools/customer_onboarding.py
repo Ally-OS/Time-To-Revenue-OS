@@ -843,7 +843,7 @@ def queue_first_deliverable(root, *, owner_scope, conversation_id="onboarding", 
         brief = build_brief(state)
         arguments = {"topic": f"Introduce {_value(state, 'company_name')}"[:140], "evidence_refs": [POSITIONING_REF],
                      "package": {"formats": ["cover", "carousel", "pdf", "article", "captions"], "brand_revision": review["brand_revision"], "brief": brief}}
-        executor = {"kind": "agent", "plan": marketing.PLAN, "input": arguments, "david_capability": True, "capability_owner": owner_scope}
+        executor = {"kind": "agent", "plan": marketing.PACKAGE_PLAN, "input": arguments, "david_capability": True, "capability_owner": owner_scope}
         problem = aos_jobs.release_problem(Path(root), executor)
         if problem:
             raise OnboardingError("job_not_released", problem)

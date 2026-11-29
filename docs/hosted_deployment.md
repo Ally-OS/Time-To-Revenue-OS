@@ -47,6 +47,23 @@ adaptive interview, brand and voice review, then one held, branded first package
 writing profile and the marketing settings are all in the snapshot contract (`STATE` in `runtime.py`, tested against what the product
 writes). The first package makes no model call. Nothing is sent or published.
 
+### Release the first-package tool (explicit owner command)
+A new installation ships every agent as `candidate`, and nothing runs until a package is released by an explicit command naming that
+exact package. The first package is rendered in code from the owner's own approved answers (plan `marketing.package`) and needs one
+deterministic tool, `shared.brain_retrieve`, released to `canary`; no drafting agent is involved. Run on the host, with the
+installation's own password (the digest binds the command to the exact package bytes shipped in this release):
+
+    REV=$(cut -d= -f2 <(grep '^RELEASE=' /srv/ttros/current.env) | xargs dirname | xargs basename)
+    DIGEST=$(PYTHONPATH=/srv/ttros/releases/$REV/src/tools python3 -c "from pathlib import Path; from aos_agents.package import load_package; \
+      print(load_package('shared.brain_retrieve@0.1.0', Path('/srv/ttros/releases/$REV/src')).content_sha256)")
+    curl -sS -u "operator:$(cat /srv/ttros/secrets/core_password)" -H 'Content-Type: application/json' \
+      -H 'X-TTROS-Connections: 1' -H 'Origin: https://<host>' \
+      -d "{\"agent\":\"shared.brain_retrieve@0.1.0\",\"state\":\"canary\",\"package_sha256\":\"$DIGEST\"}" \
+      https://<host>/api/agents/release        # expects "promoted": true and basis authenticated_explicit_release_command
+
+Releasing the drafting agents (`marketing.linkedin_post`, `marketing.post_check`, `shared.cite_verify`) the same way is a separate
+decision; they use the customer's model connection and are not needed for onboarding.
+
 ## 4. Customer model authentication (their subscription, not ours)
     sudo -u operator env CODEX_HOME=/home/operator/.codex /home/operator/.local/npm/bin/codex login --device-auth
 The customer completes the device sign-in with their own ChatGPT account. Check: `codex login status` and a David turn.

@@ -11,6 +11,8 @@ from aos_agents.runtime import _default_brain_read, _schema_error, empty_usage
 from aos_icm import PROFILE_REF
 
 PLAN = "marketing.content@0.1.0"
+# Owner-supplied copy rendered in code: no drafting agent is called, so only the retrieval tool has to be released.
+PACKAGE_PLAN = "marketing.package@0.1.0"
 SETTINGS = "context/marketing_linkedin.json"
 POSITIONING = "business_brain:memory/positioning.md"
 VOICE = "business_brain:memory/marketing_voice.md"
@@ -26,42 +28,56 @@ PRIVATE_CONTACT = re.compile(r"https?://|\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b|\+?\
 INFLATED = re.compile(r"\b(?:game.chang\w*|revolutionary|unlock\w*|disrupt\w*|guru|ninja|bot army|ai magic)\b", re.I)
 
 
+def canonical(ref):
+    """The full plan reference this module runs, or None."""
+    if isinstance(ref, str):
+        for plan in (PLAN, PACKAGE_PLAN):
+            if ref.strip() in {plan, plan.split("@", 1)[0]}:
+                return plan
+    return None
+
+
 def is_plan(ref):
-    return isinstance(ref, str) and ref.strip() in {PLAN, PLAN.split("@", 1)[0]}
+    return canonical(ref) is not None
 
 
-def _stop(status, failure, message):
-    return {"status": status, "plan": PLAN, "failure_class": failure, "detail": message,
+def _stop(status, failure, message, plan=PLAN):
+    return {"status": status, "plan": plan, "failure_class": failure, "detail": message,
             "output": {"missing": [message]} if status == "needs_input" else None,
             "usage": empty_usage(), "steps": [], "artifacts": [], "proposed_effects": []}
 
 
-def run(payload, env):
+def run(payload, env, plan=PLAN):
     """Assemble one scoped brief. Claims can cite only the company positioning excerpt."""
     from aos_david_forge import admission
 
-    if problem := admission(env.resolved_root(), "plan", PLAN):
-        return _stop("refused", "agent_not_released", problem)
-    problem = _schema_error(payload, load_plan(PLAN, env.resolved_root())["input_schema"])
+    def stop(status, failure, message):
+        return _stop(status, failure, message, plan)
+
+    if problem := admission(env.resolved_root(), "plan", plan):
+        return stop("refused", "agent_not_released", problem)
+    problem = _schema_error(payload, load_plan(plan, env.resolved_root())["input_schema"])
     if problem:
-        return _stop("refused", "input_schema_violation", problem)
+        return stop("refused", "input_schema_violation", problem)
     try:
         settings = json.loads((env.resolved_root() / SETTINGS).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return _stop("needs_input", "marketing_context_missing", "Configure the company LinkedIn brief for this installation.")
+        return stop("needs_input", "marketing_context_missing", "Configure the company LinkedIn brief for this installation.")
     required = ("company", "audience", "objective", "pillar", "cta")
     if not isinstance(settings, dict) or any(not isinstance(settings.get(key), str) or not settings[key].strip()
                                              for key in required):
-        return _stop("needs_input", "marketing_context_missing", "The company LinkedIn brief is incomplete.")
+        return stop("needs_input", "marketing_context_missing", "The company LinkedIn brief is incomplete.")
     if payload.get("company", settings["company"]) != settings["company"]:
-        return _stop("refused", "company_scope_denied", "No approved LinkedIn context is configured for that company.")
+        return stop("refused", "company_scope_denied", "No approved LinkedIn context is configured for that company.")
     executor = (env.item or {}).get("executor") or {}
     if executor.get("david_capability") is not True or not executor.get("capability_owner"):
-        return _stop("refused", "marketing_operator_required", "LinkedIn drafts require a verified David Job.")
+        return stop("refused", "marketing_operator_required", "LinkedIn drafts require a verified David Job.")
     if set(payload.get("evidence_refs", ())) - {POSITIONING, VOICE, ICP, OFFERS, METHOD}:
-        return _stop("needs_input", "marketing_evidence_not_approved",
+        return stop("needs_input", "marketing_evidence_not_approved",
                      "A scoped company source with explicit approval for this claim is required.")
     package = payload.get("package")
+    if plan == PACKAGE_PLAN and not (isinstance(package, dict) and package.get("brief")):
+        return stop("needs_input", "marketing_brief_required", "This plan renders copy the owner supplied; it never drafts.")
     brand = None
     if package is not None:
         brand = _brand_preflight(env, settings, package)
@@ -80,14 +96,14 @@ def run(payload, env):
     lines = positioning.get("content", "").splitlines()
     selected = [line for line in lines if line.startswith(APPROVED_EXCERPTS)]
     if not selected or VOICE not in records:
-        return _stop("needs_input", "marketing_context_missing", "Client-facing positioning and canonical marketing voice are required.")
+        return stop("needs_input", "marketing_context_missing", "Client-facing positioning and canonical marketing voice are required.")
     excerpt = "\n".join(selected)
     voice = next((line for line in records[VOICE]["content"].splitlines() if line.startswith("Voice: ")), "")
     if not voice:
-        return _stop("needs_input", "marketing_context_missing", "Canonical writing preferences are missing from the marketing voice record.")
+        return stop("needs_input", "marketing_context_missing", "Canonical writing preferences are missing from the marketing voice record.")
 
     if package is not None and package.get("brief"):
-        return _supplied_package(payload, env, settings, records, brand, package)
+        return _supplied_package(payload, env, settings, records, brand, package, plan)
 
     def claim_reader(scope, ref):
         if scope != "global" or ref != POSITIONING:
@@ -354,7 +370,7 @@ def _attach_package(result, env, settings, brand, package, brief, confidential=(
     return None
 
 
-def _supplied_package(payload, env, settings, records, brand, package):
+def _supplied_package(payload, env, settings, records, brand, package, plan=PLAN):
     """Operator-authored copy: no drafting model call, evidence refs must be approved, available and cited per slide."""
     brief = {**package["brief"]}
     refs = payload.get("evidence_refs") or []
@@ -369,7 +385,7 @@ def _supplied_package(payload, env, settings, records, brand, package):
         return _stop("needs_input", "marketing_captions_missing", "The captions format needs caption text in the brief.")
     from aos_agents.runtime import empty_usage
 
-    result = {"status": "ok", "plan": PLAN, "failure_class": "", "detail": "", "output": {
+    result = {"status": "ok", "plan": plan, "failure_class": "", "detail": "", "output": {
         "review": {"publication_state": "held", "company": settings["company"], "audience": brief["audience"],
                    "objective": brief["objective"], "pillar": payload.get("pillar") or settings["pillar"], "cta": brief["cta"],
                    "proof": [{"ref": ref} for ref in refs], "operator_voice": None, "flags": [],
