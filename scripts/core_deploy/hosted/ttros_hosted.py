@@ -39,7 +39,6 @@ PORT = re.compile(r"[1-9][0-9]{2,4}")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 HOME = re.compile(r"/[A-Za-z0-9._/-]{1,200}")
 MIN_KEEP_DAYS = 7
-GRAPHIFY_REQUIREMENT = "graphifyy==0.9.11"  # unhashed like the application lock; a hashed lock is an open release gate
 UNIT = """[Unit]
 Description=TTROS Core ({slug})
 After=network-online.target
@@ -150,13 +149,15 @@ def release_dir(root: Path, release: Path, ui: Path, *, venv: bool) -> tuple[str
             raise Failure("ui archive has no index.html")
         if venv:
             sh(sys.executable, "-m", "venv", staging / "venv")
-            sh(staging / "venv/bin/pip", "install", "--no-cache-dir", "-r",
+            sh(staging / "venv/bin/pip", "install", "--no-cache-dir", "--require-hashes", "-r",
                staging / "src/dashboard/backend/requirements-core.lock")
             sh(staging / "venv/bin/pip", "check")
             # Source intake rebuilds the Brain graph with the Graphify structural extractor (MIT, optional external tool). It lives in
             # its own environment so its dependency set never mixes with the application's.
             sh(sys.executable, "-m", "venv", staging / "graphify")
-            sh(staging / "graphify/bin/pip", "install", "--no-cache-dir", GRAPHIFY_REQUIREMENT)
+            # The lock is read from the release being installed, so it is the one reviewed and archived with that revision.
+            sh(staging / "graphify/bin/pip", "install", "--no-cache-dir", "--require-hashes", "--no-deps", "-r",
+               staging / "src/scripts/core_deploy/hosted/graphify-requirements.lock")
             sh(staging / "graphify/bin/python", "-c", "import graphify.extract")
         os.rename(staging, target)
     return revision, target
@@ -178,6 +179,12 @@ def provision(args):
         raise Failure("slug must be lowercase-hyphenated and host a bare lowercase DNS name")
     if not PORT.fullmatch(str(args.port)) or not USER.fullmatch(args.user) or not HOME.fullmatch(args.home) or ".." in args.home:
         raise Failure("port, user or home is not a plain value")
+    # The owner records these two digests on the machine that built the artefacts (SHA256SUMS) and types them here, so an archive
+    # swapped in transit or on the host is refused. The commit id inside a tar is not evidence: its writer chooses it.
+    for label, path, expected in (("release", args.release, getattr(args, "release_sha256", None)),
+                                  ("ui", args.ui, getattr(args, "ui_sha256", None))):
+        if expected is not None and hashlib.sha256(path.read_bytes()).hexdigest() != expected.strip().lower():
+            raise Failure(f"{label} archive does not match the digest recorded at build time; refusing to install it")
     for directory in paths(root).values():
         directory.mkdir(parents=True, exist_ok=True)
     (root / "secrets").chmod(0o700)
@@ -244,10 +251,13 @@ def stamp():
     return dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-def ping(url, suffix=""):
+def ping(url, suffix="", body=b""):
+    """Dead-man ping. The body (digests of what was just uploaded) lands in the monitor's own log, a record the host cannot rewrite
+    afterwards: the owner chooses the restore stamp, and checks the ciphertext digest, against that record rather than the bucket."""
     if url:
         try:
-            urllib.request.urlopen(url.rstrip("/") + suffix, timeout=10).close()
+            urllib.request.urlopen(urllib.request.Request(url.rstrip("/") + suffix, data=body or None, method="POST" if body else "GET"),
+                                   timeout=10).close()
         except OSError:
             pass
 
@@ -283,9 +293,15 @@ def backup(args):
             source.unlink()
         lineage = (Path(env["INSTANCE"]) / "lineage").read_text().strip()
         destination = f"{args.remote.rstrip('/')}/{lineage}/{out.name}"
-        sh("rclone", "copy", "--checksum", out, destination)
+        # --immutable: never overwrite an object that already exists, so a repeated or replayed run cannot replace a stored backup.
+        sh("rclone", "copy", "--checksum", "--immutable", out, destination)
         sh("rclone", "check", "--one-way", out, destination)
-        sh("rclone", "delete", "--min-age", f"{args.keep_days}d", f"{args.remote.rstrip('/')}/{lineage}")
+        if args.prune_remote:
+            # Off by default. A host that can delete its own history can be made to destroy it, so retention belongs to the bucket
+            # (object lock or a lifecycle rule the owner sets, with credentials that cannot delete). Use this only on a bucket
+            # that cannot enforce retention itself.
+            sh("rclone", "delete", "--min-age", f"{args.keep_days}d", f"{args.remote.rstrip('/')}/{lineage}")
+        record = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {lineage}/{out.name}/{p.name}\n" for p in sorted(out.glob("*.gpg")))
     except BaseException:
         for source in (plain, checkpoint):
             source.unlink(missing_ok=True)  # never leave an unencrypted snapshot behind
@@ -293,8 +309,8 @@ def backup(args):
         raise
     for old in sorted(p for p in (root / "backups").iterdir() if p.is_dir())[:-args.keep_local]:
         shutil.rmtree(old, ignore_errors=True)
-    ping(args.ping)
-    print(json.dumps({"backup": out.name, "remote": destination}))
+    ping(args.ping, body=record.encode())
+    print(json.dumps({"backup": out.name, "remote": destination, "sha256": record.splitlines()}))
 
 
 def request(url, password, host=None):
@@ -357,6 +373,8 @@ def main():
     p.add_argument("--host", required=True)
     p.add_argument("--release", type=Path, required=True)
     p.add_argument("--ui", type=Path, required=True)
+    p.add_argument("--release-sha256", required=True, help="sha256 of release.tar as recorded by build_release.sh on the build machine")
+    p.add_argument("--ui-sha256", required=True, help="sha256 of ui.tar.gz as recorded by build_release.sh on the build machine")
     p.add_argument("--port", default="8010")
     p.add_argument("--user", default="operator")
     p.add_argument("--home", default="/home/operator")
@@ -373,7 +391,8 @@ def main():
     p.add_argument("--recipient", required=True, help="GPG key id of the owner-held backup key (public half only on the host)")
     p.add_argument("--remote", required=True, help="rclone destination, e.g. offhost:bucket/ttros")
     p.add_argument("--ping", default=os.environ.get("TTROS_BACKUP_PING_URL", ""))
-    p.add_argument("--keep-days", type=int, default=35)
+    p.add_argument("--keep-days", type=int, default=35, help="age at which --prune-remote deletes remote objects (minimum 7)")
+    p.add_argument("--prune-remote", action="store_true", help="delete remote objects older than --keep-days; leave off when the bucket enforces retention")
     p.add_argument("--keep-local", type=int, default=2)
     p.set_defaults(func=backup)
     p = commands.add_parser("rotate-password")

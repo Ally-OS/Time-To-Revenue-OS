@@ -170,6 +170,82 @@ def test_a_release_build_installs_the_pinned_graphify_runtime_and_proves_it_impo
 
     monkeypatch.setattr(hosted, "sh", fake)
     hosted.release_dir(tmp_path, release, ui, venv=True)
-    assert any("graphify/bin/pip install --no-cache-dir graphifyy==0.9.11" in c for c in commands), commands
+    assert any("graphify/bin/pip install --no-cache-dir --require-hashes --no-deps -r" in c and "graphify-requirements.lock" in c
+               for c in commands), commands
     assert any("graphify/bin/python -c import graphify.extract" in c for c in commands), commands
-    assert any("venv/bin/pip install" in c and "requirements-core.lock" in c for c in commands)
+    assert any("venv/bin/pip install" in c and "--require-hashes" in c and "requirements-core.lock" in c for c in commands)
+
+
+def test_both_dependency_locks_pin_exact_versions_and_hash_every_requirement():
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    for lock in ("dashboard/backend/requirements-core.lock", "scripts/core_deploy/hosted/graphify-requirements.lock"):
+        text = (root / lock).read_text().replace("\\\n", " ")
+        requirements = [line for line in text.splitlines() if line.strip() and not line.startswith("#")]
+        assert len(requirements) > 25, lock
+        for line in requirements:
+            assert re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*==[A-Za-z0-9._!+-]+( ;[^\\]*)? +--hash=sha256:[0-9a-f]{64}( +--hash=sha256:[0-9a-f]{64})*$", line.strip()), (lock, line[:80])
+    assert "graphifyy==0.9.11" in (root / "scripts/core_deploy/hosted/graphify-requirements.lock").read_text()
+
+
+def test_backup_never_overwrites_prunes_only_on_request_and_reports_digests(tmp_path, monkeypatch):
+    instance = tmp_path / "inst"
+    instance.mkdir()
+    (instance / "lineage").write_text("L1\n")
+    (tmp_path / "backups").mkdir()
+    hosted.write_env(tmp_path, {"INSTANCE": instance, "PYTHON": "py", "RUNTIME": "rt", "PORT": "8010"})
+    calls, pings = [], []
+
+    def fake(*a, **k):
+        words = [str(x) for x in a]
+        calls.append(words)
+        if "backup" in words:
+            Path(words[-1]).write_bytes(b"plain snapshot")
+        elif "checkpoint" in words:
+            Path(words[-1]).write_text("{}")
+        elif words[0] == "gpg":
+            Path(words[words.index("--output") + 1]).write_bytes(b"ciphertext:" + words[-1].encode())
+
+    monkeypatch.setattr(hosted, "sh", fake)
+    monkeypatch.setattr(hosted, "ping", lambda url, suffix="", body=b"": pings.append((url, suffix, body)))
+    stamps = iter(f"2026112{n}T000000Z" for n in range(10))
+    monkeypatch.setattr(hosted, "stamp", lambda: next(stamps))
+
+    def run(prune):
+        calls.clear()
+        args = type("A", (), dict(root=tmp_path, keep_days=35, keep_local=2, no_service=True, service="x", ping="u",
+                                  recipient="k", remote="r:b", prune_remote=prune))
+        hosted.backup(args)
+        return [c for c in calls if c[0] == "rclone"]
+
+    plain = run(False)
+    assert any("--immutable" in c for c in plain if c[1] == "copy")
+    assert not any(c[1] == "delete" for c in plain), "a host must not delete remote history unless asked"
+    body = pings[-1][2].decode()
+    import hashlib
+
+    stored = sorted((tmp_path / "backups").glob("*/*.gpg"))
+    assert len(stored) == 2 and pings[-1][1] == "" and body
+    for line in body.splitlines():
+        digest, name = line.split("  ")
+        assert any(hashlib.sha256(f.read_bytes()).hexdigest() == digest and name.endswith(f"L1/{f.parent.name}/{f.name}") for f in stored), line
+    assert len(body.splitlines()) == 2
+    assert any(c[1] == "delete" for c in run(True))
+
+
+def test_provision_refuses_an_archive_that_is_not_the_one_recorded_at_build_time(tmp_path):
+    import hashlib
+
+    release, ui = tmp_path / "release.tar", tmp_path / "ui.tar.gz"
+    release.write_bytes(b"release bytes")
+    ui.write_bytes(b"ui bytes")
+    good = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+    base = dict(root=tmp_path / "srv", slug="acme", host="core.example.com", release=release, ui=ui, port="8010", user="operator",
+                home="/home/operator", snapshot=None, checkpoint=None, expect_lineage=None, no_venv=True, activate=False, no_service=True,
+                service="x")
+    for field, tampered in (("release_sha256", "0" * 64), ("ui_sha256", "f" * 64)):
+        args = type("A", (), {**base, "release_sha256": good(release), "ui_sha256": good(ui), field: tampered})
+        with pytest.raises(hosted.Failure, match="does not match the digest"):
+            hosted.provision(args)
+        assert not (tmp_path / "srv").exists(), "nothing is created before the digests are checked"

@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 WORKDIR /opt/core
 COPY release.tar .
 RUN tar -xf release.tar scripts/core_deploy tools/aos_paths.py dashboard/backend/requirements-core.lock \
-    && pip install --no-cache-dir -r dashboard/backend/requirements-core.lock \
+    && pip install --no-cache-dir --require-hashes -r dashboard/backend/requirements-core.lock \
     && pip check
 COPY --from=frontend /build/dashboard/frontend/dist /opt/core/ui
 ENTRYPOINT ["/bin/sh", "/opt/core/scripts/core_deploy/container.sh"]
