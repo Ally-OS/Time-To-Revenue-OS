@@ -149,3 +149,27 @@ def test_rendered_unit_passes_systemd_analyze_when_available(tmp_path):
     unit.write_text(hosted.UNIT.format(slug="t", user="root", root=str(tmp_path), home="/root"))
     result = subprocess.run(["systemd-analyze", "verify", str(unit)], capture_output=True, text=True)
     assert "is not executable" not in result.stderr and "variable" not in result.stderr, result.stderr
+
+
+def test_a_release_build_installs_the_pinned_graphify_runtime_and_proves_it_imports(tmp_path, monkeypatch):
+    import io
+    import tarfile
+
+    revision = "c" * 40
+    release, ui = tmp_path / "release.tar", tmp_path / "ui.tgz"
+    for path, mode, name in ((release, "w", "README.md"), (ui, "w:gz", "index.html")):
+        with tarfile.open(path, mode) as tar:
+            info = tarfile.TarInfo(name)
+            info.size = 2
+            tar.addfile(info, io.BytesIO(b"ok"))
+    commands = []
+
+    def fake(*argv, **kwargs):
+        commands.append(" ".join(str(a) for a in argv))
+        return type("R", (), {"stdout": revision + "\n"})()
+
+    monkeypatch.setattr(hosted, "sh", fake)
+    hosted.release_dir(tmp_path, release, ui, venv=True)
+    assert any("graphify/bin/pip install --no-cache-dir graphifyy==0.9.11" in c for c in commands), commands
+    assert any("graphify/bin/python -c import graphify.extract" in c for c in commands), commands
+    assert any("venv/bin/pip install" in c and "requirements-core.lock" in c for c in commands)

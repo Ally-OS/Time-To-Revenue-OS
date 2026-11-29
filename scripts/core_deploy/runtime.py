@@ -254,6 +254,25 @@ def backup(root: Path, output: Path):
         os.link(staging, output)
 
 
+def backend_env(root: Path, release: Path, password: Path, ui: Path, home: str) -> dict:
+    """The only environment the backend sees. HOME is a throwaway directory, so anything that must outlive a restart
+    (the Graphify runtime, the graph store) is pointed at a durable path explicitly."""
+    workspace = root / "workspace"
+    env = {
+        "PATH": RUNTIME_PATH, "HOME": home, "PYTHONDONTWRITEBYTECODE": "1",
+        "GIT_CONFIG_NOSYSTEM": "1", "AOS_ROOT": str(workspace),
+        "TTROS_BRAIN_ROOT": str(root / "brain"), "TTROS_CORE_PASSWORD_FILE": str(password),
+        "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
+        "TTROS_GRAPHIFY_ROOT": str(workspace / "graphify-brain"),
+    }
+    graphify = release / "graphify/bin/python"
+    if graphify.is_file():  # source intake rebuilds the Brain graph in its write transaction and needs this runtime
+        env["TTROS_GRAPHIFY_PYTHON"] = str(graphify)
+    if os.environ.get("TTROS_CORE_PUBLIC_HOST"):
+        env["TTROS_CORE_PUBLIC_HOST"] = os.environ["TTROS_CORE_PUBLIC_HOST"]
+    return env
+
+
 def serve(root: Path, release: Path, password: Path, ui: Path, port: int, container: bool, lock_fd: int):
     if revision(root) != release_revision(release):
         raise ValueError("release differs from installation; restore a snapshot into a new directory")
@@ -261,14 +280,7 @@ def serve(root: Path, release: Path, password: Path, ui: Path, port: int, contai
     if password.is_relative_to(root) or password.stat().st_mode & 0o077:
         raise ValueError("password file must be outside the installation and owner-only")
     with tempfile.TemporaryDirectory(prefix="ttros-core-home-") as home:
-        env = {
-            "PATH": RUNTIME_PATH, "HOME": home, "PYTHONDONTWRITEBYTECODE": "1",
-            "GIT_CONFIG_NOSYSTEM": "1", "AOS_ROOT": str(workspace),
-            "TTROS_BRAIN_ROOT": str(root / "brain"), "TTROS_CORE_PASSWORD_FILE": str(password),
-            "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
-        }
-        if os.environ.get("TTROS_CORE_PUBLIC_HOST"):
-            env["TTROS_CORE_PUBLIC_HOST"] = os.environ["TTROS_CORE_PUBLIC_HOST"]
+        env = backend_env(root, release, password, ui, home)
         command = [
             sys.executable, "-m", "uvicorn", "gateway:app", "--app-dir", str(workspace / "scripts/core_deploy"),
             "--host", "0.0.0.0" if container else "127.0.0.1", "--port", str(port),

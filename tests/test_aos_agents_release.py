@@ -574,7 +574,10 @@ class ReleaseAndRollback(Base):
         self.assertEqual(fx.registry_entry(self.root, CLASSIFY)["state"], "canary")
 
     def test_incompatible_or_stale_candidates_are_refused(self):
+        from tests.unevaluated_agent import withdraw_evaluation
+
         self.canaries(20)
+        withdraw_evaluation(self.root, "shared.cite_verify")  # an agent with no verified evidence at all is BLOCKED
         for agent, text in (("research.synthesise", "readiness is NOT_READY"), (f"{CLASSIFY}@0.2.0", "readiness is BLOCKED"),
                             ("shared.cite_verify", "readiness is BLOCKED")):
             result = release.stage(agent, self.base / "s", self.root, runtime_root=self.runtime)

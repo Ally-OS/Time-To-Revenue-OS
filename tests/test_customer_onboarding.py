@@ -657,6 +657,25 @@ RESTORE_CONTRACT = (
     "company/onboarding", "company/brand", "company/hlp", "context/marketing_linkedin.json",
 )
 
+_RUNTIME = Path(__file__).resolve().parents[1] / "scripts/core_deploy/runtime.py"
+if _RUNTIME.is_file():  # in Core the real hosted contract is used, so the list and this test can never drift apart
+    import importlib.util
+
+    _spec = importlib.util.spec_from_file_location("core_runtime_contract_onboarding", _RUNTIME)
+    _runtime = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_runtime)
+    RESTORE_CONTRACT = tuple(str(p.relative_to("workspace")) for p in _runtime.STATE if p.parts[0] == "workspace")
+
+
+def test_every_durable_path_the_onboarding_product_writes_is_in_the_restore_contract():
+    import brand_package
+    import marketing_department
+
+    written = [co.BASE, co.STATE, brand_package.BASE, Path(aos_icm.INSTALLATION_STATE), Path(marketing_department.SETTINGS)]
+    carried = [Path(name) for name in RESTORE_CONTRACT]
+    for path in written:
+        assert any(path == c or c in path.parents for c in carried), f"{path} would be lost on a fresh-host restore"
+
 
 def restore_into(source_root, source_vault, target_root, target_vault):
     shutil.rmtree(target_vault)

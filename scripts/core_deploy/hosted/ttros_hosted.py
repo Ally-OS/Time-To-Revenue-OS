@@ -39,6 +39,7 @@ PORT = re.compile(r"[1-9][0-9]{2,4}")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 HOME = re.compile(r"/[A-Za-z0-9._/-]{1,200}")
 MIN_KEEP_DAYS = 7
+GRAPHIFY_REQUIREMENT = "graphifyy==0.9.11"  # unhashed like the application lock; a hashed lock is an open release gate
 UNIT = """[Unit]
 Description=TTROS Core ({slug})
 After=network-online.target
@@ -152,6 +153,11 @@ def release_dir(root: Path, release: Path, ui: Path, *, venv: bool) -> tuple[str
             sh(staging / "venv/bin/pip", "install", "--no-cache-dir", "-r",
                staging / "src/dashboard/backend/requirements-core.lock")
             sh(staging / "venv/bin/pip", "check")
+            # Source intake rebuilds the Brain graph with the Graphify structural extractor (MIT, optional external tool). It lives in
+            # its own environment so its dependency set never mixes with the application's.
+            sh(sys.executable, "-m", "venv", staging / "graphify")
+            sh(staging / "graphify/bin/pip", "install", "--no-cache-dir", GRAPHIFY_REQUIREMENT)
+            sh(staging / "graphify/bin/python", "-c", "import graphify.extract")
         os.rename(staging, target)
     return revision, target
 

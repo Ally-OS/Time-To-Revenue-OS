@@ -62,9 +62,9 @@ from validate_business_brain import (
 
 
 TOKEN_USAGE_TEXT = "Token usage: no agent invocation"
-DEFAULT_GRAPHIFY_ROOT = (Path.home() / "graphify-brain")
+DEFAULT_GRAPHIFY_ROOT = Path(os.environ.get("TTROS_GRAPHIFY_ROOT") or Path.home() / "graphify-brain")
 DEFAULT_NAMESPACE = "ttros-business-brain"
-DEFAULT_GRAPHIFY_PYTHON = (Path.home() / ".local/share/pipx/venvs/graphifyy/bin/python")
+DEFAULT_GRAPHIFY_PYTHON = Path(os.environ.get("TTROS_GRAPHIFY_PYTHON") or Path.home() / ".local/share/pipx/venvs/graphifyy/bin/python")
 WORD_RE = re.compile(r"[a-z0-9]+")
 AOS_ACTIVITY_RE = re.compile(r"\bAOS-[0-9]{4}-[0-9]{4,}\b", re.IGNORECASE)
 TARGETED_ENTITY_TYPES = frozenset({"person", "prospect", "client", "offer", "commitment", "decision", "project", "experiment"})

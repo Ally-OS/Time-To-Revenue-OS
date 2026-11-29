@@ -32,8 +32,20 @@ DNS: an A/AAAA record for the customer hostname pointing at the host.
 The unit starts `/srv/ttros/etc/run-core`, a launcher rendered at provision time that reads the active installation from
 `current.env` (systemd does not allow a variable as the first word of `ExecStart`). The sudoers rule is the only privilege the
 operator user holds; it cannot start or stop any other unit.
+Provisioning builds two environments under `releases/<rev>/`: `venv/` from `requirements-core.lock` and `graphify/` with the pinned
+`graphifyy==0.9.11` extractor (MIT, optional external tool). Source intake rebuilds the Brain graph inside its write transaction, so
+without `graphify/` every uploaded or fetched source would be refused. The runtime points the backend at it through
+`TTROS_GRAPHIFY_PYTHON` and keeps the graph store in `workspace/graphify-brain` (derived, rebuilt on the next intake; not in the
+snapshot). Provisioning needs outbound access to the Python package index.
 The password is in `/srv/ttros/secrets/core_password` (user `operator`). Share it with the customer through their own
 password manager, never by chat or email.
+
+## 3a. First owner onboarding (Customer01)
+After the owner signs in, the Company Home banner opens the setup flow: business details, optional website and file sources, an
+adaptive interview, brand and voice review, then one held, branded first package. Every raw upload is kept byte-for-byte under
+`workspace/company/onboarding/sources/<sha256>`; owner answers, corrections and approvals, brand revisions, the installation's
+writing profile and the marketing settings are all in the snapshot contract (`STATE` in `runtime.py`, tested against what the product
+writes). The first package makes no model call. Nothing is sent or published.
 
 ## 4. Customer model authentication (their subscription, not ours)
     sudo -u operator env CODEX_HOME=/home/operator/.codex /home/operator/.local/npm/bin/codex login --device-auth
@@ -84,6 +96,7 @@ are replacement-only (no schema migration).
 ## Open gates (not fixed by this tooling)
 - Snapshots are encrypted to a public key but not signed: a host that holds the bucket credentials can write a forged snapshot
   alongside the real ones. Mitigation today: object lock/versioning, and choosing the restore stamp from the owner's own record.
+- `graphifyy==0.9.11` is pinned by version only, like the application lock.
 - `requirements-core.lock` has no hashes and `SHA256SUMS` is unsigned: build on a trusted machine and verify the sums out of band.
 - One shared HTTP password per installation: no per-user audit and no rate limit. Treat it as a single-operator credential.
 - Not exercised on a real host: TLS issuance, the rendered unit under the real systemd, polkit/sudo, rclone against a real bucket.

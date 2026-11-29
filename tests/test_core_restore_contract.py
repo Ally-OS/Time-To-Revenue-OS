@@ -50,3 +50,26 @@ def test_onboarding_state_survives_a_snapshot_byte_for_byte_and_nothing_else_doe
     for name in NOT_CARRIED:
         assert not (recovered / name).exists(), f"{name} must stay outside the restore contract"
     assert (recovered / "brain/HOME.md").is_file()
+
+
+def test_backend_environment_points_at_the_release_graphify_runtime_and_a_durable_graph_store(tmp_path):
+    root, release = tmp_path / "root", tmp_path / "release"
+    (release / "graphify/bin").mkdir(parents=True)
+    (release / "graphify/bin/python").write_text("#!/bin/sh\n")
+    password, ui = tmp_path / "pw", tmp_path / "ui"
+    env = runtime.backend_env(root, release, password, ui, "/tmp/throwaway-home")
+    assert env["TTROS_GRAPHIFY_PYTHON"] == str(release / "graphify/bin/python")
+    assert env["TTROS_GRAPHIFY_ROOT"] == str(root / "workspace/graphify-brain")  # not under the throwaway HOME
+    assert env["HOME"] == "/tmp/throwaway-home" and "TTROS_GRAPHIFY_PYTHON" in env
+    bare = runtime.backend_env(root, tmp_path / "no-graphify", password, ui, "/tmp/h")
+    assert "TTROS_GRAPHIFY_PYTHON" not in bare  # an unprovisioned release says nothing rather than pointing at a missing file
+
+
+def test_graph_module_honours_the_environment_overrides(tmp_path):
+    import subprocess
+
+    code = "import business_brain_graph as g; print(g.DEFAULT_GRAPHIFY_PYTHON); print(g.DEFAULT_GRAPHIFY_ROOT)"
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, cwd=ROOT, env={
+        "PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONPATH": f"{ROOT / 'dashboard/backend'}:{ROOT / 'tools'}",
+        "TTROS_GRAPHIFY_PYTHON": "/srv/x/graphify/bin/python", "TTROS_GRAPHIFY_ROOT": "/srv/x/graph"}).stdout.split()
+    assert out == ["/srv/x/graphify/bin/python", "/srv/x/graph"]
