@@ -53,9 +53,9 @@ exact package. The first package is rendered in code from the owner's own approv
 deterministic tool, `shared.brain_retrieve`, released to `canary`; no drafting agent is involved. Run on the host, with the
 installation's own password (the digest binds the command to the exact package bytes shipped in this release):
 
-    REV=$(cut -d= -f2 <(grep '^RELEASE=' /srv/ttros/current.env) | xargs dirname | xargs basename)
-    DIGEST=$(PYTHONPATH=/srv/ttros/releases/$REV/src/tools python3 -c "from pathlib import Path; from aos_agents.package import load_package; \
-      print(load_package('shared.brain_retrieve@0.1.0', Path('/srv/ttros/releases/$REV/src')).content_sha256)")
+    SRC=$(dirname "$(sed -n 's/^RELEASE=//p' /srv/ttros/current.env)")/src
+    DIGEST=$(PYTHONPATH=$SRC/tools python3 -c "from pathlib import Path; from aos_agents.package import load_package; \
+      print(load_package('shared.brain_retrieve@0.1.0', Path('$SRC')).content_sha256)")
     curl -sS -u "operator:$(cat /srv/ttros/secrets/core_password)" -H 'Content-Type: application/json' \
       -H 'X-TTROS-Connections: 1' -H 'Origin: https://<host>' \
       -d "{\"agent\":\"shared.brain_retrieve@0.1.0\",\"state\":\"canary\",\"package_sha256\":\"$DIGEST\"}" \

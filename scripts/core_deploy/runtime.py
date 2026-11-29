@@ -234,7 +234,9 @@ def backup(root: Path, output: Path):
             def checked(member):
                 if env_file(PurePosixPath(member.name)) or member.name in (
                     "brain/.git/config", "brain/.git/config.worktree", "brain/.git/hooks",
-                ):
+                ) or (member.name.startswith("brain/.git/") and member.name.endswith(".lock")):
+                    # Lock files are runtime state, not data. The Brain writer keeps two names for one lock (a hard link), which a
+                    # snapshot cannot hold, and recreates both on first use.
                     return None
                 validate_member(member, str(root), snapshot=True)
                 return member

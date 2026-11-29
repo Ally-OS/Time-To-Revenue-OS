@@ -74,3 +74,24 @@ def test_graph_module_honours_the_environment_overrides(tmp_path):
         "PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "PYTHONPATH": f"{ROOT / 'dashboard/backend'}:{ROOT / 'tools'}",
         "TTROS_GRAPHIFY_PYTHON": "/srv/x/graphify/bin/python", "TTROS_GRAPHIFY_ROOT": "/srv/x/graph"}).stdout.split()
     assert out == ["/srv/x/graphify/bin/python", "/srv/x/graph"]
+
+
+def test_a_brain_the_validated_writer_has_touched_can_still_be_backed_up_and_restored(tmp_path, monkeypatch):
+    """The writer keeps one lock under two names (a hard link). That used to make every snapshot of a used Brain fail."""
+    monkeypatch.syspath_prepend(str(ROOT / "tools"))
+    import brain_memory
+    import tarfile
+
+    root = installation(tmp_path)
+    brain_memory.brain_lock_path(root / "brain")
+    assert (root / "brain/.git/hermes-memory.lock").stat().st_nlink == 2
+    snapshot = tmp_path / "snapshot.tar.gz"
+    runtime.backup(root, snapshot)
+    with tarfile.open(snapshot) as tar:
+        assert not [n for n in tar.getnames() if n.startswith("brain/.git/") and n.endswith(".lock")]
+    recovered = tmp_path / "recovered"
+    recovered.mkdir()
+    runtime.unpack(snapshot, recovered, snapshot=True)
+    assert (recovered / "brain/HOME.md").is_file()
+    brain_memory.brain_lock_path(recovered / "brain")  # the next write recreates both names
+    assert (recovered / "brain/.git/brain-memory.lock").samefile(recovered / "brain/.git/hermes-memory.lock")
