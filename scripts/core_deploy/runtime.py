@@ -32,7 +32,13 @@ STATE = (PurePosixPath("brain"),) + tuple(
 ) + tuple(
     PurePosixPath("workspace/search", name)
     for name in ("os_index.db", "os_index.db-wal", "os_index.db-shm")
-) + (PurePosixPath("workspace/results/agents"),)
+) + (PurePosixPath("workspace/results/agents"),) + tuple(
+    # Owner onboarding: the raw source bytes, the owner's answers, corrections and approvals, the approved brand revisions, the
+    # installation's own writing profile and its marketing settings. Without these a restore would keep the Brain but lose
+    # what the customer told the product and approved. Absent paths are skipped, so an installation without onboarding is unchanged.
+    PurePosixPath("workspace", name)
+    for name in ("company/onboarding", "company/brand", "company/hlp", "context/marketing_linkedin.json")
+)
 REVISION = re.compile(r"[0-9a-f]{40}")
 MANIFEST = "snapshot.json"
 LINEAGE = "lineage"
