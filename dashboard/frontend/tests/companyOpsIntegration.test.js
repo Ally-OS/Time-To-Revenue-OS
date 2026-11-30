@@ -158,7 +158,10 @@ test('Company Home → CRM → Websites → jobs → won handoff works through t
   await settle(() => main().textContent.includes('Won / lost in the last 7 days'))
   assert.doesNotMatch(main().textContent, /Overdue follow-up|Delivery handoff needed/)
   // Open the same website job from Home, with shared readiness and receipt navigation.
-  await click([...main().querySelectorAll('.cc-attention')].find(node => node.textContent.includes(meta.website.request)))
+  const websiteRow = () => [...main().querySelectorAll('.cc-attention')]
+    .find(node => node.textContent.includes(meta.website.request))
+  await settle(websiteRow)
+  await click(websiteRow())
   await settle(() => main().querySelector('.cc-record')?.textContent.includes('Readiness: validated'))
   assert.match(main().textContent, /Receipt & artifacts/)
   const previewUrl = main().querySelector('iframe').getAttribute('src')
