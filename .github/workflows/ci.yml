@@ -43,4 +43,6 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with: { python-version: "3.12" }
       - run: python -m pip install -r dashboard/backend/requirements.txt pytest pytest-xdist
+      # Two tests drive a real browser (AF01 and the David interaction harness); the browser is not part of the runner image.
+      - run: python -m playwright install --with-deps chromium
       - run: scripts/run_core_tests.sh
