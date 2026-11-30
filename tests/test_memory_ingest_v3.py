@@ -152,12 +152,14 @@ class V3ValidationTests(V3Base):
         return row
 
     def test_hash_and_size_mismatches_are_rejected(self):
+        source_sha = self.manifest()["source"]["sha256"]
+        wrong_source_sha = ("0" if source_sha[0] != "0" else "1") + source_sha[1:]
         cases = {
             "package file sha": lambda m: m["package_files"][1].update(sha256="0" * 64),
             "package file size": lambda m: m["package_files"][1].update(size_bytes=1),
             "output sha": lambda m: m["outputs"][1].update(sha256="0" * 64),
             "output size": lambda m: m["outputs"][1].update(size_bytes=1),
-            "source sha": lambda m: m["source"].update(sha256="1" + SHA[1:]),
+            "source sha": lambda m: m["source"].update(sha256=wrong_source_sha),
             "source size": lambda m: m["source"].update(size_bytes=1),
         }
         for label, mutate in cases.items():

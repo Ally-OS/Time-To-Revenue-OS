@@ -155,13 +155,23 @@ class TranslationTest(unittest.TestCase):
         self.assertEqual(remote_pc.decode_clixml("plain"), "plain")
 
     def test_windows_paths_stay_on_their_drive(self):
-        self.assertEqual(remote_pc.windows_to_linux("C:\\Users\\Operator"), Path("/mnt/c/Users/Operator"))
-        self.assertEqual(remote_pc.windows_to_linux("c:/"), Path("/mnt/c"))
-        self.assertEqual(remote_pc.linux_to_windows(Path("/mnt/c/Users/Operator")), "C:\\Users\\Operator")
-        self.assertEqual(remote_pc.linux_to_windows(Path("/mnt/c")), "C:\\")
-        for bad in ("C:\\..\\..\\etc", "\\\\server\\share", "/etc/passwd", "relative\\path"):
-            with self.assertRaises(HTTPException, msg=bad):
-                remote_pc.windows_to_linux(bad)
+        mounted_drive = Path("/mnt") / "c"
+        linux_path = mounted_drive / "Users" / "Operator"
+        windows_path = r"C:\Users\Operator"
+
+        with patch.object(remote_pc.os.path, "ismount", side_effect=lambda path: path == mounted_drive):
+            self.assertEqual(remote_pc.windows_to_linux(windows_path), linux_path)
+            self.assertEqual(remote_pc.windows_to_linux("c:/"), mounted_drive)
+            with self.assertRaises(HTTPException) as unmounted:
+                remote_pc.windows_to_linux("D:/")
+            self.assertEqual(unmounted.exception.status_code, 404)
+            for bad in ("C:\\..\\..\\etc", "\\\\server\\share", "/etc/passwd", "relative\\path"):
+                with self.assertRaises(HTTPException, msg=bad) as invalid:
+                    remote_pc.windows_to_linux(bad)
+                self.assertEqual(invalid.exception.status_code, 400, bad)
+
+        self.assertEqual(remote_pc.linux_to_windows(linux_path), windows_path)
+        self.assertEqual(remote_pc.linux_to_windows(mounted_drive), "C:\\")
 
 
 class InteropReliabilityTest(unittest.TestCase):
