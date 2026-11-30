@@ -1,5 +1,5 @@
 {
-  "note": "Known failures in this alpha. The Python ones depend on the originating deployment's host (Windows interop, live Claude/Composio/Drive state) and also fail in its own tree; none is caused by a known defect in Core's own logic. test_af01_browser_recovery_and_portability and test_david_interaction's browser test need Playwright's Chromium: the CI full-suite job installs it and scripts/run_core_tests.sh passes the real user's browser location through the isolated HOME; both pass where the browser is installed.",
+  "note": "Known failures in this alpha. The Python ones depend on the originating deployment's host (Windows interop, live Claude/Composio/Drive state) and also fail in its own tree; none is caused by a known defect in Core's own logic. The CI full-suite job installs Playwright's Chromium for the AF01 and David browser tests. For local runs, install it with `python -m playwright install chromium`.",
   "python_tests_failing_in_a_clean_checkout": [
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_entity_view_bound_refuses_to_hide_truncation",
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_mcp_and_host_boundary",
@@ -12,7 +12,6 @@
     "tests/test_composio_platform_cutover.py::test_screenshot_question_reads_the_platform_gmail",
     "tests/test_dashboard_connections.py::test_configured_http_actions_reconnect_health_errors_and_disconnect",
     "tests/test_dashboard_connections.py::test_scoped_broker_ownership_permissions_disconnect_and_read_only",
-    "tests/test_david_interaction.py::test_controlled_navigation_form_artifacts_and_recovery",
     "tests/test_external_jobs_mcp.py::test_signed_mcp_released_job_and_continuity",
     "tests/test_external_jobs_mcp.py::test_waiting_for_evidence_and_queued_job_revocation",
     "tests/test_memory_browser_api.py::MemoryBrowserApiTest::test_edit_flag_matches_save_gate_and_never_widens_it",
@@ -25,8 +24,7 @@
     "tests/test_shared_brain_claude_watcher.py::WatcherTest::test_run_without_the_connector_stops_at_init_and_is_not_retried",
     "tests/test_shared_brain_claude_watcher.py::WatcherTest::test_two_handoffs_run_oldest_first_one_per_tick",
     "tests/test_shared_brain_claude_watcher.py::WatcherTest::test_version_moved_before_run_is_not_executed",
-    "tests/test_shared_brain_workflow.py::WorkflowTests::test_david_tool_lists_the_named_workflows",
-    "tests/test_application_factory.py::test_af01_browser_recovery_and_portability"
+    "tests/test_shared_brain_workflow.py::WorkflowTests::test_david_tool_lists_the_named_workflows"
   ],
   "frontend_node_tests": [
     "SEO follows the visible service name and description; URL and IDs never change",

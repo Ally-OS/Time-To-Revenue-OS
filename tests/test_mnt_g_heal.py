@@ -18,9 +18,10 @@ class MountHealSafetyTests(unittest.TestCase):
             (root / 'fstab').write_text(fstab)
             script = SCRIPT.read_text().replace('/proc/self/mountinfo', str(root / 'mountinfo'))
             script = script.replace('/etc/fstab', str(root / 'fstab'))
-            script = script.replace('cd /mnt/c &&', f'cd {root} &&')  # the real script asks Windows from /mnt/c; this host may have none
+            # The stubbed Windows probe can run from the fixture on any Linux host.
+            script = script.replace('cd /mnt/c &&', 'cd "$TEST_ROOT" &&')
             (root / 'heal').write_text(script)
-            # Replace only external commands; shell control flow and awk are real.
+            # Stub external commands while keeping the shell control flow and awk real.
             commands = {
                 'timeout': '''case "$2" in
 ls) [ "$HEALTHY" = 1 ] || [ -f "$TEST_ROOT/restored" ] ;;

@@ -329,11 +329,6 @@
       "match": "tests/test_step4_entity_relationships.py::Step4EntityRelationshipTest::test_typed_activity_relationship_and_one_hop_target",
       "reason": "needs the optional Graphify runtime (not installed)",
       "unless_exists": "~/.local/share/pipx/venvs/graphifyy/bin/python"
-    },
-    {
-      "match": "tests/test_remote_pc.py::TranslationTest::test_windows_paths_stay_on_their_drive",
-      "unless_exists": "/mnt/c",
-      "reason": "Windows path translation needs a WSL /mnt/c mount"
     }
   ]
 }
