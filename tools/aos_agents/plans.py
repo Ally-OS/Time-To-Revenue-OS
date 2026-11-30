@@ -28,7 +28,7 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .journal import StepJournal
 from .package import PackageError, load_package, repo_root
@@ -147,8 +147,13 @@ def _resolve(value: Any, plan_input: dict, results: dict[str, dict]) -> Any:
     return current
 
 
-def run_plan(plan_ref: str | dict, plan_input: dict, env: RunEnv | None = None) -> dict:
-    """Run a plan file (by reference) or a plan object. The result has the agent result shape plus a ``steps`` list."""
+def run_plan(plan_ref: str | dict, plan_input: dict, env: RunEnv | None = None, *,
+             context_revision: str = "", before_step: Callable[[str, dict], str] | None = None) -> dict:
+    """Run a plan file or object and return an agent result with step receipts.
+
+    A department can supply a context revision to invalidate stale journal inputs and
+    a deterministic check before a step is allowed to execute.
+    """
     env = env or RunEnv()
     root = env.resolved_root()
     started = time.monotonic()
@@ -178,7 +183,10 @@ def run_plan(plan_ref: str | dict, plan_input: dict, env: RunEnv | None = None) 
     def execute(step: dict) -> tuple[dict, dict, bool]:
         step_input = _resolve(step["input"], plan_input, results)
         package = load_package(step["agent"], root)
-        input_hash = canonical_sha256(step_input)
+        if before_step and (detail := before_step(step["id"], step_input)):
+            return step, {"status": "needs_input", "failure_class": "editorial_review_required", "detail": detail,
+                          "output": {"missing": [detail]}, "usage": empty_usage()}, False
+        input_hash = canonical_sha256([step_input, context_revision] if context_revision else step_input)
         prior = replayable.get(step["id"])
         if (prior and prior.get("input_sha256") == input_hash and prior.get("agent") == package.ref
                 and prior.get("package_sha256") == package.content_sha256):

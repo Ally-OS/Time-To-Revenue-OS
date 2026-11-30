@@ -32,7 +32,13 @@ STATE = (PurePosixPath("brain"),) + tuple(
 ) + tuple(
     PurePosixPath("workspace/search", name)
     for name in ("os_index.db", "os_index.db-wal", "os_index.db-shm")
-) + (PurePosixPath("workspace/results/agents"),)
+) + (PurePosixPath("workspace/results/agents"),) + tuple(
+    # Owner onboarding: the raw source bytes, the owner's answers, corrections and approvals, the approved brand revisions, the
+    # installation's own writing profile and its marketing settings. Without these a restore would keep the Brain but lose
+    # what the customer told the product and approved. Absent paths are skipped, so an installation without onboarding is unchanged.
+    PurePosixPath("workspace", name)
+    for name in ("company/onboarding", "company/brand", "company/hlp", "context/marketing_linkedin.json")
+)
 REVISION = re.compile(r"[0-9a-f]{40}")
 MANIFEST = "snapshot.json"
 LINEAGE = "lineage"
@@ -228,7 +234,9 @@ def backup(root: Path, output: Path):
             def checked(member):
                 if env_file(PurePosixPath(member.name)) or member.name in (
                     "brain/.git/config", "brain/.git/config.worktree", "brain/.git/hooks",
-                ):
+                ) or (member.name.startswith("brain/.git/") and member.name.endswith(".lock")):
+                    # Lock files are runtime state, not data. The Brain writer keeps two names for one lock (a hard link), which a
+                    # snapshot cannot hold, and recreates both on first use.
                     return None
                 validate_member(member, str(root), snapshot=True)
                 return member
@@ -248,6 +256,25 @@ def backup(root: Path, output: Path):
         os.link(staging, output)
 
 
+def backend_env(root: Path, release: Path, password: Path, ui: Path, home: str) -> dict:
+    """The only environment the backend sees. HOME is a throwaway directory, so anything that must outlive a restart
+    (the Graphify runtime, the graph store) is pointed at a durable path explicitly."""
+    workspace = root / "workspace"
+    env = {
+        "PATH": RUNTIME_PATH, "HOME": home, "PYTHONDONTWRITEBYTECODE": "1",
+        "GIT_CONFIG_NOSYSTEM": "1", "AOS_ROOT": str(workspace),
+        "TTROS_BRAIN_ROOT": str(root / "brain"), "TTROS_CORE_PASSWORD_FILE": str(password),
+        "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
+        "TTROS_GRAPHIFY_ROOT": str(workspace / "graphify-brain"),
+    }
+    graphify = release.parent / "graphify/bin/python"  # release is releases/<rev>/release.tar
+    if graphify.is_file():  # source intake rebuilds the Brain graph in its write transaction and needs this runtime
+        env["TTROS_GRAPHIFY_PYTHON"] = str(graphify)
+    if os.environ.get("TTROS_CORE_PUBLIC_HOST"):
+        env["TTROS_CORE_PUBLIC_HOST"] = os.environ["TTROS_CORE_PUBLIC_HOST"]
+    return env
+
+
 def serve(root: Path, release: Path, password: Path, ui: Path, port: int, container: bool, lock_fd: int):
     if revision(root) != release_revision(release):
         raise ValueError("release differs from installation; restore a snapshot into a new directory")
@@ -255,14 +282,7 @@ def serve(root: Path, release: Path, password: Path, ui: Path, port: int, contai
     if password.is_relative_to(root) or password.stat().st_mode & 0o077:
         raise ValueError("password file must be outside the installation and owner-only")
     with tempfile.TemporaryDirectory(prefix="ttros-core-home-") as home:
-        env = {
-            "PATH": RUNTIME_PATH, "HOME": home, "PYTHONDONTWRITEBYTECODE": "1",
-            "GIT_CONFIG_NOSYSTEM": "1", "AOS_ROOT": str(workspace),
-            "TTROS_BRAIN_ROOT": str(root / "brain"), "TTROS_CORE_PASSWORD_FILE": str(password),
-            "TTROS_CORE_UI": str(ui), "PYTHONPATH": str(workspace / "dashboard/backend"),
-        }
-        if os.environ.get("TTROS_CORE_PUBLIC_HOST"):
-            env["TTROS_CORE_PUBLIC_HOST"] = os.environ["TTROS_CORE_PUBLIC_HOST"]
+        env = backend_env(root, release, password, ui, home)
         command = [
             sys.executable, "-m", "uvicorn", "gateway:app", "--app-dir", str(workspace / "scripts/core_deploy"),
             "--host", "0.0.0.0" if container else "127.0.0.1", "--port", str(port),

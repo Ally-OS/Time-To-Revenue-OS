@@ -105,6 +105,9 @@ class FactoryCase(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="aos-factory-"))
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         shutil.copytree(ROOT / "agents", self.root / "agents", ignore=shutil.ignore_patterns("__pycache__", "dist"))
+        from tests.unevaluated_agent import withdraw_evaluation
+
+        withdraw_evaluation(self.root, "shared.cite_verify")  # these tests use it as the never-evaluated example
         (self.root / "queue").mkdir()
         shutil.copy(ROOT / "queue" / "model_routes.json", self.root / "queue" / "model_routes.json")
         self.spec_dir = self.root / factory.SPECS_DIR / DEMO

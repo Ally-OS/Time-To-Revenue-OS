@@ -56,6 +56,7 @@ class SourceItem:
     content_type: str
     title: str
     source_date: str | None
+    searchable_text: str | None = None
 
     @property
     def relative(self) -> str:
@@ -162,7 +163,8 @@ def inventory(input_path: Path, *, content_type: str | None = None) -> list[Sour
 
 def _searchable(item: SourceItem) -> str:
     lines = []
-    for line in item.raw.decode("utf-8", errors="replace").splitlines():
+    text = item.searchable_text if item.searchable_text is not None else item.raw.decode("utf-8", errors="replace")
+    for line in text.splitlines():
         if not aos_indexer.SENSITIVE_LINE_RE.search(line):
             # rstrip only: the vault's write_transaction runs `git diff --cached --check`,
             # which fails a commit on trailing whitespace. This is a rendering-only

@@ -72,6 +72,7 @@ class RunEnv:
     backend: str = "exec"
     session: Any = None               # a warm AppServerSession, when backend is app-server
     brain_read: Callable[[str, str], dict] | None = None  # (client_scope, pointer) -> {content, provenance}
+    icm_read: Callable[[str], dict] | None = None  # explicit profile fixtures in isolated evaluations
     authorize: Callable[..., dict] | None = None   # default is aos_authority.action_authorization
     record: bool = True               # write model usage to the token ledger
     ledger_root: Path | None = None   # where the token ledger lives; defaults to root
@@ -95,12 +96,16 @@ def canonical_sha256(value: Any) -> str:
 
 def empty_usage() -> dict:
     return {"model_calls": 0, "input_tokens": 0, "output_tokens": 0, "cached_input_tokens": 0,
-            "total_tokens": 0, "exact": True, "latency_seconds": 0.0, "calls": []}
+            "reasoning_output_tokens": 0, "total_tokens": 0, "exact": True, "latency_seconds": 0.0, "calls": []}
 
 
 def add_usage(total: dict, part: dict) -> dict:
     for key in ("model_calls", "input_tokens", "output_tokens", "cached_input_tokens", "total_tokens"):
         total[key] += int(part.get(key) or 0)
+    if part.get("model_calls"):
+        reasoning = part.get("reasoning_output_tokens")
+        if total.get("reasoning_output_tokens") is not None:
+            total["reasoning_output_tokens"] = total["reasoning_output_tokens"] + reasoning if type(reasoning) is int else None
     total["latency_seconds"] = round(total["latency_seconds"] + float(part.get("latency_seconds") or 0.0), 3)
     total["exact"] = bool(total["exact"] and part.get("exact", True))
     total["calls"].extend(part.get("calls") or [])
@@ -203,7 +208,7 @@ class AgentContext:
                 refs.extend(str(v) for v in values if isinstance(v, str) and v)
             elif need.startswith("brain:"):
                 refs.append("business_brain:" + need[len("brain:"):])
-            elif need == "icm:human-language-profile":
+            elif need == "icm:human-language-profile" or need.startswith("icm:universal/"):
                 refs.append(need)
             else:
                 raise AgentStop("failed", "context_need_unsupported", f"context need not supported by this runtime: {need}")
@@ -237,15 +242,26 @@ class AgentContext:
                 except Exception as exc:  # unreadable, missing, malformed: fail closed
                     raise AgentStop("failed", "context_unavailable", f"{ref}: {type(exc).__name__}: {str(exc)[:200]}") from exc
             raise AgentStop("failed", "scope_denied", f"{ref} is outside the granted scope(s) {scopes}: {last[:200]}")
-        if ref.startswith("icm:"):
+        if ref.startswith("icm:universal/"):
+            # Company-neutral methodology shipped with TTROS (layer 2). Read-only, no company facts, and it
+            # resolves with an empty Business Brain. Export clearance is a separate decision (universal/manifest.json).
+            self._require("icm.read")
+            import universal_knowledge
+
+            try:
+                method = universal_knowledge.read(ref[len("icm:universal/"):])
+            except (OSError, ValueError) as exc:
+                raise AgentStop("failed", "context_unavailable", f"{ref}: {type(exc).__name__}: {str(exc)[:160]}") from exc
+            return method.content, {**method.provenance(), "authority": "universal_methodology"}
+        if ref == "icm:human-language-profile":
             self._require("icm.read")
             item = self._env.item or {}
-            if (item.get("executor") or {}).get("david_capability") is not True:
+            if self._env.icm_read is None and (item.get("executor") or {}).get("david_capability") is not True:
                 raise AgentStop("refused", "scope_denied", "Operator ICM requires a verified David Job.")
             import aos_icm
 
             try:
-                source = aos_icm.read(ref)
+                source = self._env.icm_read(ref) if self._env.icm_read is not None else aos_icm.read(ref)
             except (OSError, ValueError) as exc:
                 raise AgentStop("failed", "context_unavailable", "The requested operator ICM is unavailable.") from exc
             return source["content"], {k: v for k, v in source.items() if k != "content"}
@@ -355,7 +371,7 @@ class AgentContext:
                 # no provider call happened, so the journaled attempt is closed as never launched.
                 attempts.append(**attempt_key, result={"status": "not_launched",
                                                        "failure_class": str(result.get("failure_class") or "")})
-            self._record_call(result)
+            self._record_call(result, schema_repair=bool(_attempt))
             parsed = result.get("json") if status == "ok" else None
             if status == "ok":
                 problem = _schema_error(parsed, output_schema)
@@ -371,18 +387,22 @@ class AgentContext:
                               "Reply again with exactly one JSON object that satisfies the schema.")
         raise AgentStop("failed", "schema_invalid_output", f"model output still invalid after one repair: {problem[:300]}")
 
-    def _record_call(self, result: dict) -> None:
+    def _record_call(self, result: dict, *, schema_repair: bool = False) -> None:
         usage = result.get("usage") or {}
         exact = bool(usage.get("available"))
         tokens_in, tokens_out = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
         add_usage(self._usage, {
             "model_calls": 1, "input_tokens": tokens_in, "output_tokens": tokens_out,
             "cached_input_tokens": int(usage.get("cached_input_tokens") or 0), "total_tokens": tokens_in + tokens_out,
+            "reasoning_output_tokens": usage.get("reasoning_output_tokens") if exact else None,
             "exact": exact, "latency_seconds": float(result.get("latency_seconds") or 0.0),
             "calls": [{"invocation_id": str(result.get("invocation_id") or ""), "agent": self._package.ref,
                        "step": self.trace["step"], "status": str(result.get("status") or ""),
                        "model": str(result.get("model") or ""), "effort": str(result.get("effort") or ""),
                        "tokens": tokens_in + tokens_out, "exact": exact,
+                       "reasoning_output_tokens": usage.get("reasoning_output_tokens") if exact else None,
+                       "schema_repair": schema_repair,
+                       **({"request_metrics": result["request_metrics"]} if "request_metrics" in result else {}),
                        "latency_seconds": float(result.get("latency_seconds") or 0.0),
                        "ledger_recorded": bool((result.get("ledger") or {}).get("recorded")),
                        "codex_account": str(((result.get("codex_account") or {}).get("slot")) or "")}],

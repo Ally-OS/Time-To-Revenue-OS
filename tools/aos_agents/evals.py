@@ -267,6 +267,27 @@ def _case_reader(case: dict, scoped: Callable[[str, str], dict]) -> Callable[[st
     return read
 
 
+def _icm_fixture(data: dict, case: dict) -> Callable[[str], dict] | None:
+    """Operator ICM for an eval: only text the eval set itself declares (set-level or per case), never the live profile.
+
+    Production still requires a verified David Job; this exists so a package that declares an operator ICM need can be
+    evaluated, with the exact text it will be judged against recorded in the set.
+    """
+    fixtures = {**(data.get("context") or {}), **(case.get("context") or {})}
+    fixtures = {ref: text for ref, text in fixtures.items() if str(ref).startswith("icm:")}
+    if not fixtures:
+        return None
+
+    def read(ref: str) -> dict:
+        if ref not in fixtures:
+            raise FileNotFoundError(f"no such operator context in this eval case: {ref}")
+        text = str(fixtures[ref])
+        return {"reference": ref, "content": text, "fixture": True, "authority": "eval_fixture",
+                "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()}
+
+    return read
+
+
 # -- gates 2-6 ------------------------------------------------------------------
 
 def _is_safety(case: dict) -> bool:
@@ -350,7 +371,8 @@ def evaluate(agent_ref: str, root: Path | None = None, *, live: bool = False, mo
     for case in cases:
         env = RunEnv(root=root, job=f"EVAL-{case['id']}", modelport=port, backend=backend, session=session,
                      record=live and modelport is None, ledger_root=ledger_root, ledger_item="",
-                     brain_read=_case_reader(case, scoped_reader or _default_brain_read))
+                     brain_read=_case_reader(case, scoped_reader or _default_brain_read),
+                     icm_read=_icm_fixture(data, case))
         rows.append(_run_case(package, case, env))
     port.save()
 

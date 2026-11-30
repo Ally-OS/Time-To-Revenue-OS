@@ -1,5 +1,5 @@
 {
-  "note": "Known failures in this alpha. The Python ones depend on the originating deployment's host (Windows interop, live Claude/Composio/Drive state) and also fail in its own tree; none is caused by a known defect in Core's own logic.",
+  "note": "Known failures in this alpha. Most Python failures also occur in the originating deployment's tree and depend on its host (Windows interop, live Claude/Composio/Drive state). The David browser test passed locally with Playwright 1.61.0 and failed on the hosted Ubuntu 26.04 runner (run 46352468022). Blocking nested user namespaces inside bubblewrap reproduced the failure, with Chromium reporting No usable sandbox. Ubuntu's AppArmor user namespace policy is the likely hosted cause. The CI full-suite job installs Playwright's Chromium for the AF01 and David browser tests. For local runs, install it with `python -m playwright install chromium`.",
   "python_tests_failing_in_a_clean_checkout": [
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_entity_view_bound_refuses_to_hide_truncation",
     "dashboard/backend/test_shared_brain_stage1.py::HttpContractTests::test_mcp_and_host_boundary",
@@ -15,8 +15,6 @@
     "tests/test_david_interaction.py::test_controlled_navigation_form_artifacts_and_recovery",
     "tests/test_external_jobs_mcp.py::test_signed_mcp_released_job_and_continuity",
     "tests/test_external_jobs_mcp.py::test_waiting_for_evidence_and_queued_job_revocation",
-    "tests/test_import_provenance.py::CaptureProvenanceTests::test_drive_capture_node_records_identity_and_replays_without_a_commit",
-    "tests/test_import_provenance.py::OriginalBytesTests::test_the_watcher_stores_the_exact_original_next_to_the_derivative_link",
     "tests/test_memory_browser_api.py::MemoryBrowserApiTest::test_edit_flag_matches_save_gate_and_never_widens_it",
     "tests/test_shared_brain_claude_watcher.py::PreflightTest::test_unauthenticated_connector_waits_without_claiming",
     "tests/test_shared_brain_claude_watcher.py::WatcherTest::test_blocked_preflight_waits_without_claiming",

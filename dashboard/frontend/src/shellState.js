@@ -30,7 +30,7 @@ export const memoryRecordPath = pointer => {
 
 export const shellRouteFromPath = (pathname, search = '') => {
   const path = String(pathname || '')
-  const directView = { '/graphify': 'graphify', '/ingest': 'memory-intake', '/repositories': 'repo-ingest', '/settings/connections': 'settings' }[path.replace(/\/+$/, '')]
+  const directView = { '/graphify': 'graphify', '/ingest': 'memory-intake', '/repositories': 'repo-ingest', '/settings/connections': 'settings', '/onboarding': 'onboarding' }[path.replace(/\/+$/, '')]
   if (directView) return { view: directView, viewParams: {} }
   if (path.replace(/\/+$/, '') === '/memory') {
     let record = ''
@@ -66,7 +66,7 @@ export const shellRouteFromPath = (pathname, search = '') => {
 }
 
 export const shellPathForView = (view, viewParams = {}) => {
-  const directPath = { graphify: '/graphify', 'memory-intake': '/ingest', 'repo-ingest': '/repositories', settings: '/settings/connections', 'connections-spine': '/settings/connections' }[view]
+  const directPath = { graphify: '/graphify', 'memory-intake': '/ingest', 'repo-ingest': '/repositories', settings: '/settings/connections', 'connections-spine': '/settings/connections', onboarding: '/onboarding' }[view]
   if (directPath) return directPath
   if (view === 'lane-workspace') return laneRoutePath(viewParams.lane) || '/'
   if (view === 'search' && viewParams?.tab === 'memory' && viewParams.record) return memoryRecordPath(viewParams.record) || '/search'
@@ -117,6 +117,7 @@ export const VIEW_META = {
   results: { label: 'Results', workbench: 'hermes' },
   system: { label: 'System', workbench: 'hermes' },
   'remote-pc': { label: 'Remote PC', workbench: 'hermes' },
+  onboarding: { label: 'Set up your business', workbench: 'hermes' },
 }
 
 export const initialSessionTabs = () => [
@@ -166,6 +167,7 @@ const VIEW_DESTINATION = {
   settings: 'system',
   'prompt-library': 'system',
   'remote-pc': 'remote-pc',
+  onboarding: 'company-home',
 }
 
 export const destinationForView = view => VIEW_DESTINATION[view] || 'cockpit'

@@ -104,3 +104,63 @@ def test_proxy_headers_are_never_trusted(tmp_path, monkeypatch):
 def test_invalid_public_host_configuration_fails_closed(tmp_path, monkeypatch, bad):
     with pytest.raises(ValueError):
         load(tmp_path, monkeypatch, bad)
+
+
+def test_only_a_fully_authenticated_api_request_is_marked_as_the_installation_owner(tmp_path, monkeypatch):
+    import json
+
+    g = load(tmp_path, monkeypatch, "core.example.com")
+    seen = []
+
+    async def api(scope, receive, send):
+        seen.append(scope.get("ttros_core_owner"))
+        await PlainTextResponse(json.dumps(scope.get("ttros_core_owner")))(scope, receive, send)
+
+    g.api = api
+    forged = {"ttros_core_owner": "true", "x-ttros-core-owner": "true", "X-Ttros-Core-Owner": "1"}
+    assert call(g, "core.example.com", path="/api/me").text == "true"          # credential, host and origin all checked
+    assert call(g, "core.example.com", auth=False, **forged).status_code == 401  # no credential: never reaches the backend
+    assert call(g, "evil.example.com", **forged).status_code == 400             # foreign host: never reaches the backend
+    assert call(g, "core.example.com", "POST", Origin="https://evil.example.com").status_code == 403
+    assert call(g, "core.example.com", "POST", **{"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    assert seen == [True]                                                       # only the one fully authenticated request got through
+    # Client-supplied headers carry no authority: the marker is a server-side scope key and nothing else.
+    assert call(g, "core.example.com", path="/api/me", **forged).text == "true" and seen == [True, True]
+    assert call(g, "core.example.com", path="/").status_code == 200 and seen == [True, True]  # UI pages never mark a request
+
+
+def test_on_the_public_host_a_foreign_origin_cannot_read_either(tmp_path, monkeypatch):
+    """The backend still allows http://localhost:3010 with credentials for development; the public gateway must never pass that on."""
+    g = load(tmp_path, monkeypatch, "core.example.com")
+    read = lambda method="GET", **h: call(g, "core.example.com", method, **h).status_code
+    assert read() == 200 and read(Origin="https://core.example.com") == 200
+    for method in ("GET", "HEAD", "OPTIONS"):
+        assert read(method, Origin="http://localhost:3010") == 403
+        assert read(method, Origin="https://evil.example.com") == 403
+        assert read(method, Origin="null") == 403
+    assert read(**{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors"}) == 403
+    assert read(**{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors"}) == 403
+    assert read(**{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "cors"}) == 200
+    # a link followed from elsewhere is a top-level navigation: it cannot expose the response, so it is not broken
+    assert read(**{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}) == 200
+    # loopback behaviour is unchanged
+    assert call(g, "127.0.0.1:8010", Origin="http://localhost:3010").status_code == 200
+
+
+def test_client_sent_identity_assertions_never_reach_the_backend_in_hosted_mode(tmp_path, monkeypatch):
+    import json
+
+    g = load(tmp_path, monkeypatch, "core.example.com")
+    seen = {}
+
+    async def api(scope, receive, send):
+        seen["names"] = {k.decode() for k, _ in scope["headers"]}
+        await PlainTextResponse(json.dumps(True))(scope, receive, send)
+
+    g.api = api
+    claims = {"Tailscale-User-Login": "owner@example.com", "Tailscale-User-Name": "o", "Cf-Access-Jwt-Assertion": "a.b.c",
+              "Cf-Access-Authenticated-User-Email": "owner@example.com", "X-Keep": "1"}
+    call(g, "core.example.com", path="/api/me", **claims)
+    assert seen["names"] >= {"x-keep", "authorization"} and not seen["names"] & {k.lower() for k in claims if k != "X-Keep"}
+    call(g, "127.0.0.1:8010", path="/api/me", **claims)     # loopback mode has no hosted front door change
+    assert "tailscale-user-login" in seen["names"]

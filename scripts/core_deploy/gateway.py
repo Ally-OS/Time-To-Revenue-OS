@@ -26,8 +26,28 @@ if PUBLIC_HOST and not re.fullmatch(r"(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}
     raise ValueError("TTROS_CORE_PUBLIC_HOST must be a bare lowercase DNS name without scheme, port or path")
 
 
+# Identity assertions that only a trusted front door (Tailscale Serve, Cloudflare Access) may set. The hosted gateway has none, so a client-sent
+# copy is removed before the backend sees it: the only owner identity in hosted mode is the server-side marker set below.
+IDENTITY_CLAIMS = frozenset((b"tailscale-user-login", b"tailscale-user-name", b"tailscale-user-profile-pic",
+                             b"cf-access-jwt-assertion", b"cf-access-authenticated-user-email"))
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+
+
 def expected_origin(host):
     return f"https://{host}" if host == PUBLIC_HOST else f"http://{host}"
+
+
+def foreign(headers, host, method):
+    """A request the owner's own page did not make. Mutations are refused whenever an Origin or Fetch Metadata says so. On the public host
+    reads are too (a cross-origin script on the owner's machine must not read authenticated responses, and the backend's development CORS
+    allowance for localhost:3010 must never apply), except a top-level navigation, which cannot expose the response."""
+    expected = expected_origin(host)
+    if method not in SAFE_METHODS:
+        return headers.get("sec-fetch-site") == "cross-site" or headers.get("origin", expected) != expected
+    if host != PUBLIC_HOST:
+        return False
+    return headers.get("origin", expected) != expected or (
+        headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none") and headers.get("sec-fetch-mode") != "navigate")
 
 
 def allowed_host(host):
@@ -55,13 +75,12 @@ async def app(scope, receive, send):
         response = Response(status_code=400)
     elif not hmac.compare_digest(headers.get("authorization", "").encode("latin1"), authorization):
         response = Response(status_code=401, headers={"WWW-Authenticate": 'Basic realm="TTROS Core"'})
-    elif scope["method"] not in ("GET", "HEAD", "OPTIONS") and (
-        headers.get("sec-fetch-site") == "cross-site"
-        or headers.get("origin", expected_origin(host)) != expected_origin(host)
-    ):
+    elif foreign(headers, host, scope["method"]):
         response = Response(status_code=403)
     elif scope["path"].startswith("/api/"):
-        await api(scope, receive, send)
+        # Only this branch marks the request as the installation owner, and only after every check above has passed.
+        forwarded = scope["headers"] if host != PUBLIC_HOST else [(k, v) for k, v in scope["headers"] if k not in IDENTITY_CLAIMS]
+        await api({**scope, "headers": forwarded, "ttros_core_owner": True}, receive, send)
         return
     elif scope["path"].startswith("/assets/"):
         try:

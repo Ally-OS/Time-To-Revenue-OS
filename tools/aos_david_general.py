@@ -122,6 +122,13 @@ def capabilities(
                      lambda args: services.brain_continuity(args, read_handoff),
                      lambda: _object(("topic",), topic=_string(80), offset=offset), ("reference", "content"))
 
+        import customer_onboarding as onboarding
+
+        operator("onboarding.status", "Read this installation's customer onboarding: the next step, open questions and what waits on the owner. Read-only.",
+                 lambda args: services.onboarding_status(root, args), _object, ("next_step", "steps"), direct=True)
+        operator("onboarding.note", "Save something the owner just said about their business as a suggestion for onboarding review. Not confirmed until the owner confirms it in the Dashboard. Cannot approve anything.",
+                 lambda args: services.onboarding_note(root, args),
+                 lambda: _object(("key", "value"), key={"enum": sorted(onboarding.ANSWERABLE)}, value=_string(1200)), ("key", "status"), direct=True)
         operator("crm.overview", "Read Company Home's scoped CRM pipeline and meeting follow-up priorities.",
                  lambda args: services.crm_overview(root, args), lambda: _object(limit=_integer(5, 1)),
                  ("client_scope", "counts"), direct=True)

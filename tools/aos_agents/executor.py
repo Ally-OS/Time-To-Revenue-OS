@@ -192,7 +192,10 @@ def run_queue_item(root: Path, item: dict, *, modelport: Callable[..., dict] | N
                                   "detail": "executor needs an item id and exactly one of plan, agent or planner",
                                   "artifacts": [], "steps": []}
     elif "plan" in spec:
-        result = run_plan(target, payload, env)
+        import marketing_department
+
+        result = (marketing_department.run(payload, env, plan=marketing_department.canonical(target))
+                  if marketing_department.is_plan(target) else run_plan(target, payload, env))
     elif "planner" in spec:
         result = run_planned(target, payload, env)
     else:

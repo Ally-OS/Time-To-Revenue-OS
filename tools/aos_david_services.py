@@ -172,6 +172,28 @@ def writing_context(root, request):
         method = f"{workflow}: {section[1].strip()}"
     return [brain_icm({"reference": ref}) for ref in references], method
 
+def onboarding_status(root, _args=None):
+    """Progress of this installation's customer onboarding. Read-only; no model call, no identity change."""
+    import customer_onboarding as onboarding
+
+    full = onboarding.status(root, owner={"user": "verified-operator"})  # David's operator scope is the verified owner channel
+    return {"next_step": full["next_step"], "complete": full["complete"],
+            "steps": [{k: s[k] for k in ("id", "title", "state", "detail")} for s in full["steps"]],
+            "open_questions": [{"key": i["key"], "prompt": i["prompt"]} for i in full["interview"] if i["required"] and i["status"] not in ("confirmed", "deferred")],
+            "conflicts": full["conflicts"], "review_blockers": full["review_blockers"],
+            "approval": "Only the owner can approve the brand and voice, in the Dashboard onboarding page."}
+
+
+def onboarding_note(root, args):
+    """Record what the owner just said as a *suggestion*. The owner confirms it in the Dashboard; nothing is approved here."""
+    import customer_onboarding as onboarding
+
+    try:
+        return onboarding.record_answer(root, args["key"], args["value"], actor="david", via="david")
+    except onboarding.OnboardingError as exc:
+        raise ServiceError(str(exc)) from None
+
+
 
 def crm_overview(root, args):
     import aos_crm

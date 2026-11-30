@@ -110,6 +110,9 @@ class GateOneTest(EvalCase):
         self.assertIn("does not load", evals.check("shared.cite_verify", self.root)["problems"][0])
 
     def test_package_without_cases_cannot_reach_a_level(self):
+        from tests.unevaluated_agent import withdraw_evaluation
+
+        withdraw_evaluation(self.root, "shared.cite_verify")
         result = evals.evaluate("shared.cite_verify", self.root)
         self.assertEqual((result["level"], result["complete"]), ("none", False))
         self.assertIn("no eval set", result["gates"]["2"]["error"])

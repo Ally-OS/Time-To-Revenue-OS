@@ -242,7 +242,10 @@ def health():
 @app.get("/api/setup/status")
 def setup_status():
     """First-run onboarding state (read-only): what is still unconfigured. Reads no company content."""
-    return {**ttros_init.status(brain=business_brain.BUSINESS_BRAIN_ROOT, repo=BASE_DIR), "token_usage_text": "Token usage: no agent invocation"}
+    import customer_onboarding
+
+    return {**ttros_init.status(brain=business_brain.BUSINESS_BRAIN_ROOT, repo=BASE_DIR),
+            "onboarding": customer_onboarding.summary(BASE_DIR), "token_usage_text": "Token usage: no agent invocation"}
 
 
 @app.get("/api/wsl/status")
@@ -1868,6 +1871,33 @@ from david_artifacts import artifact_router as david_artifact_router  # noqa: E4
 
 app.include_router(david_artifact_router(lambda: BASE_DIR, _authorize_david_artifact))
 
+
+def _onboarding_owner(request: Request) -> dict:
+    """The verified owner of this installation: the Dashboard operator gate David already uses. No second scheme."""
+    principal = _david_request_principal(request, read=request.method in {"GET", "HEAD"})
+    if principal["workspace"] not in {"ttros-operator", "local-preview"}:
+        raise HTTPException(403, "Dashboard owner access is required.")
+    return principal
+
+
+def _onboarding_csrf(request: Request) -> None:
+    if _david_local_operator(request) and not request.cookies.get(DASHBOARD_SESSION_COOKIE):
+        return
+    DASHBOARD_IDENTITY.csrf(request)
+
+
+def _onboarding_model_probe() -> dict:
+    import aos_codex_policy
+
+    return aos_codex_policy.readiness()
+
+
+from onboarding_api import router as onboarding_router  # noqa: E402
+
+app.include_router(onboarding_router(
+    lambda: BASE_DIR, _onboarding_owner, _onboarding_csrf, lambda request: _authorize_david_artifact(request, "onboarding"),
+    model_probe=_onboarding_model_probe, on_job=lambda job_id: RUNNER.submit(job_id) if RUNNER is not None else None))
+
 _DAVID_SPEECH_SLOT = threading.BoundedSemaphore()
 
 
@@ -2002,14 +2032,23 @@ def dashboard_ask_david_delivery(delivery_id: str, request: Request):
     return record
 
 
+def _is_marketing_job(job):
+    from marketing_department import is_plan
+
+    return is_plan((job.get("executor") or {}).get("plan"))
+
+
 @app.get("/api/david/jobs")
-def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = None):
+def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = None, department: str = ""):
     jobs = aos_jobs.list_jobs(BASE_DIR, conversation_id=conversation_id or None, limit=None)
     visible = []
     for job in jobs:
         if (job.get("executor") or {}).get("external_mcp"):
             continue
-        if (job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job):
+        marketing = _is_marketing_job(job)
+        if department == "marketing" and not marketing:
+            continue
+        if (marketing or job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job):
             continue
         if len(visible) < max(1, min(limit, 100)) or (job.get("automation") and job["status"] not in aos_jobs.TERMINAL):
             visible.append(job)
@@ -2017,6 +2056,7 @@ def david_jobs(conversation_id: str = "", limit: int = 20, request: Request = No
                                                     "finished_at", "failure_class", "detail", "artifacts", "effects",
                                                     "usage", "accounting", "receipts", "notification",
                                                     "reminder", "last_delivery", "scheduled_at", "automation_origin")}
+                     | ({"department": "marketing"} if _is_marketing_job(job) else {})
                      | ({"automation": aos_automation.view(BASE_DIR, job)} if job.get("automation") else {})
                      for job in visible]}
 
@@ -2035,9 +2075,58 @@ def david_job(job_id: str, request: Request = None):
     except aos_jobs.JobError as exc:
         raise HTTPException(status_code=404, detail="unknown job") from exc
     if (job.get("executor") or {}).get("external_mcp") or (
-            (job.get("automation") or job.get("automation_origin")) and not _automation_access(request, job)):
+            (_is_marketing_job(job) or job.get("automation") or job.get("automation_origin"))
+            and not _automation_access(request, job)):
         raise HTTPException(status_code=404, detail="unknown job")
     return {**job, "automation": aos_automation.view(BASE_DIR, job)} if job.get("automation") else job
+
+
+@app.get("/api/david/jobs/{job_id}/artifacts/{name}")
+def david_job_artifact(job_id: str, name: str, request: Request):
+    """Verified bytes of one finished marketing package file, for the Job's authenticated owner only."""
+    from fastapi.responses import Response
+    from marketing_department import PACKAGE_FILE, media_type
+
+    try:
+        job = aos_jobs.load(BASE_DIR, job_id)
+    except aos_jobs.JobError as exc:
+        raise HTTPException(status_code=404, detail="unknown artifact") from exc
+    if not PACKAGE_FILE.fullmatch(name) or not _is_marketing_job(job) or not _automation_access(request, job):
+        raise HTTPException(status_code=404, detail="unknown artifact")
+    rows = [row for row in job.get("artifacts") or [] if str(row.get("path", "")).rsplit("/", 1)[-1] == name]
+    verified, problems = aos_jobs.verify_artifacts(BASE_DIR, rows[:1])
+    if not verified or problems:
+        raise HTTPException(status_code=404, detail="unknown artifact")
+    data = (BASE_DIR / verified[0]["path"]).read_bytes()
+    inline = name.rsplit(".", 1)[-1] in ("png", "pdf", "mp4", "webm")
+    return Response(data, media_type=media_type(name), headers={
+        "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="{name}"',
+        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+        "Content-Security-Policy": "sandbox; default-src 'none'"})
+
+
+class MarketingDraftEdit(BaseModel):
+    text: str
+    revision: int
+
+
+@app.patch("/api/david/jobs/{job_id}/marketing-draft")
+def edit_marketing_draft(job_id: str, body: MarketingDraftEdit, request: Request):
+    from marketing_department import save_edit
+
+    if not _david_local_operator(request):
+        DASHBOARD_IDENTITY.csrf(request)
+    try:
+        job = aos_jobs.load(BASE_DIR, job_id)
+    except aos_jobs.JobError as exc:
+        raise HTTPException(404, "Unknown draft.") from exc
+    owner = _automation_access(request, job)
+    if not _is_marketing_job(job) or not owner:
+        raise HTTPException(404, "Unknown draft.")
+    try:
+        return save_edit(BASE_DIR, job_id, owner, body.revision, body.text)
+    except (aos_jobs.JobError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 class AutomationChange(BaseModel):

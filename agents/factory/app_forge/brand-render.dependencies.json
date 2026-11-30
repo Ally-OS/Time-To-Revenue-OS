@@ -1,0 +1,22 @@
+{
+  "decision": "brand-render",
+  "requirement": "Render branded PNG, PDF and short vertical video from a validated brief with no model, network or new service.",
+  "observed_by": "app_forge.candidate (public GitHub metadata, no credentials)",
+  "observed_at": "2026-11-28T23:33:28+00:00",
+  "assessed": [
+    {"component": "Pillow", "repository": "python-pillow/Pillow", "commit": "4f07b1ad7e04", "github_spdx": "NOASSERTION",
+     "licence_files": ["LICENSE"], "licence_family": "HPND (MIT-CMU style, permissive), read from the upstream LICENSE file, not from the GitHub field",
+     "decision": "use", "basis": "Already a pinned backend dependency (dashboard/backend/requirements.txt Pillow==12.2.0); no new package. Forge treats NOASSERTION as unknown, so this record is the human-readable resolution, to be confirmed by the owner."},
+    {"component": "Built-in PDF writer", "decision": "use", "basis": "Standard Helvetica text and filled rectangles written by tools/brand_render.py. No third-party code, no font embedding, no PDF library."},
+    {"component": "FFmpeg (system binary)", "repository": "FFmpeg/FFmpeg", "commit": "fd87ea0c4c26", "github_spdx": "NOASSERTION",
+     "licence_files": ["COPYING.GPLv2", "COPYING.GPLv3", "COPYING.LGPLv2.1", "COPYING.LGPLv3", "LICENSE.md"],
+     "decision": "use as an external tool only", "basis": "Started as a separate process under a minimal environment from the host's own installation. Not bundled, linked or distributed by TTROS or Core, so the host build's GPL and codec terms stay with whoever installs it. libx264 is preferred when the host has it, libvpx-vp9 (WebM) otherwise, and no video is produced if neither exists. Distributing a Core image that includes FFmpeg would need a fresh assessment."},
+    {"component": "WeasyPrint", "repository": "Kozea/WeasyPrint", "commit": "153bd32a6bd5", "github_spdx": "BSD-3-Clause",
+     "decision": "not adopted", "basis": "Permissive, but needs a native Pango/Cairo stack that is not installed here. The reference used it; the built-in writer removes the need."},
+    {"component": "PyMuPDF", "repository": "pymupdf/PyMuPDF", "commit": "c220b70b22b4", "github_spdx": "AGPL-3.0",
+     "decision": "rejected", "basis": "AGPL or commercial licence. Not suitable for Core or for a hosted customer installation."}
+  ],
+  "fonts": "No font file is bundled. Brand fonts are customer assets with a recorded right (tools/brand_package.py). Otherwise the host's Liberation Sans (SIL OFL 1.1) or DejaVu is used and the receipt states the fallback.",
+  "enforced_by": "tests/test_brand_package.py::test_renderer_imports_only_assessed_components",
+  "revisit": "When a format needs another encoder, a PDF library or a bundled font."
+}

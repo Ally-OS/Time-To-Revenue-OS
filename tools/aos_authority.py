@@ -180,6 +180,15 @@ class WebsiteReleaseCommand:
         self.deadline, self.used = time.monotonic() + 60, False
 
 
+def hosted_owner_release_command(root: Path, agent: str, state: str, digest: str):
+    """The release capability for a hosted installation's single owner.
+
+    Only the route that has seen the gateway's server-side owner marker may call this; the capability is still request-local,
+    single use, bound to one agent, one state and the exact package bytes, and expires in a minute.
+    """
+    return ReleaseCommand(root, agent, state, digest, "installation-owner")
+
+
 def authenticated_website_release_command(headers, action: str, target: str, digest: str, phrase: str, typed: str):
     """Authenticate the operator at the existing Dashboard boundary, then bind the typed command."""
     from remote_pc import authenticate
