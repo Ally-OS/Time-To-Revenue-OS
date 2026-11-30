@@ -10,6 +10,8 @@
     "audience": {"type": "string", "maxLength": 200},
     "cta": {"description": "The call to action to end on, in Casey's words. When absent the post ends on a question.", "type": "string", "maxLength": 200},
     "confidential_terms": {"description": "Names that must not appear, such as the client the lesson came from.", "type": ["array", "null"], "maxItems": 12, "items": {"type": "string", "minLength": 2, "maxLength": 80}},
+    "style_refs": {"type": "array", "maxItems": 1,
+                   "items": {"const": "icm:human-language-profile"}},
     "evidence_refs": {
       "description": "Exact Business Brain or artifact references to the notes. Never a search.",
       "type": ["array", "null"], "maxItems": 4, "uniqueItems": true,

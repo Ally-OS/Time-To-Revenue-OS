@@ -104,7 +104,7 @@
  "level": "silver",
  "kind": "oneshot",
  "spec": "agents/factory/specs/marketing.linkedin_post",
- "spec_sha256": "4ccbddc067c20193419d189488a3421280f31ffb95bd379b295f963c992ec085",
+ "spec_sha256": "00268a9b73ff8138ebe97434935560aa69891b53d1483e47f1681d7b587e71a0",
  "optimise": {
   "candidates": [
    {
@@ -192,7 +192,7 @@
   "tokens": 31980,
   "pass": true
  },
- "package_sha256": "bb0dd504120acaa484c2c009979a4c19af2b2f1d930f9b914010adb1d436db34",
+ "package_sha256": "586645169282f60ee69ffd992d5a0f2f9084f4e56d1a3c83dbf3afbbb15cfd00",
  "evidence": "agents/packages/marketing.linkedin_post/evidence/gpt-6-luna.low.codex-cli.json",
  "gates": {
   "1": true,

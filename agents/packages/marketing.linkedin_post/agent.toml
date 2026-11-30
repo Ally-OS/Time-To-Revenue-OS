@@ -19,11 +19,11 @@ input_schema = "schemas/input.json"
 output_schema = "schemas/output.json"
 
 [context]
-needs = ["input.evidence_refs"]
+needs = ["input.evidence_refs", "input.style_refs"]
 max_tokens = 3000
 
 [capabilities]
-grants = ["brain.read:global"]
+grants = ["brain.read:global", "icm.read"]
 proposes = []
 tools = []
 

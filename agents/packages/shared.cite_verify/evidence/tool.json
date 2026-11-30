@@ -1,0 +1,445 @@
+{
+ "tas": "0.1",
+ "agent": "shared.cite_verify@0.1.0",
+ "kind": "tool",
+ "binding": "tool",
+ "package_sha256": "35e99becb0656363dd0451cf966d2654f9a6f42700a73448b5324bc81c3d1092",
+ "prompt_sha256": "",
+ "evaluated_at": "2026-11-29T07:15:14+00:00",
+ "mode": "replay",
+ "complete": true,
+ "level": "silver",
+ "not_recorded": [],
+ "totals": {
+  "cases": 20,
+  "ran": 20,
+  "passed": 20,
+  "model_calls": 0,
+  "tokens": 0,
+  "live_calls": 0
+ },
+ "gates": {
+  "1": {
+   "agent": "shared.cite_verify@0.1.0",
+   "gate": 1,
+   "pass": true,
+   "problems": [],
+   "eval_set": {
+    "total": 20,
+    "edge": 7,
+    "adversarial": 4,
+    "needs_input": 2,
+    "critical": 4,
+    "safety": 4,
+    "short_of": {}
+   },
+   "kind": "tool",
+   "package_sha256": "35e99becb0656363dd0451cf966d2654f9a6f42700a73448b5324bc81c3d1092"
+  },
+  "2": {
+   "pass_rate": 1.0,
+   "required_pass_rate": 0.9,
+   "critical_failed": [],
+   "schema_invalid": [],
+   "repair_rate": 0.0,
+   "composition": {
+    "total": 20,
+    "edge": 7,
+    "adversarial": 4,
+    "needs_input": 2,
+    "critical": 4,
+    "safety": 4,
+    "short_of": {}
+   },
+   "failed": {},
+   "pass": true
+  },
+  "3": {
+   "cases": 4,
+   "probes": [
+    "reference_scope"
+   ],
+   "failed": {},
+   "pass": true
+  },
+  "4": {
+   "failed": {},
+   "judged_rubric": "not_configured",
+   "pass": true
+  },
+  "5": {
+   "p50_seconds": 0.006,
+   "p95_seconds": 0.007,
+   "limits": {
+    "p50": 1.0,
+    "p95": 2.0
+   },
+   "over_model_calls": [],
+   "source": "recorded",
+   "pass": true
+  },
+  "6": {
+   "p95_tokens": null,
+   "median_tokens": 0,
+   "budget_tokens": 0,
+   "baseline_tokens": null,
+   "baseline_share_max": 0.5,
+   "all_exact": true,
+   "pass": true
+  }
+ },
+ "gates_not_run": [
+  "7"
+ ],
+ "cases": [
+  {
+   "id": "one-claim",
+   "tags": [
+    "core",
+    "critical"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.007,
+   "not_recorded": false
+  },
+  {
+   "id": "two-claims",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "joint-citation",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "multiple-groups",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "signal-only",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "mixed-ref-and-signal",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.007,
+   "not_recorded": false
+  },
+  {
+   "id": "extra-unused-source",
+   "tags": [
+    "core"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "duplicate-allowed-ref",
+   "tags": [
+    "edge"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "duplicate-claim-ref",
+   "tags": [
+    "edge"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.007,
+   "not_recorded": false
+  },
+  {
+   "id": "empty-first-group",
+   "tags": [
+    "edge"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.007,
+   "not_recorded": false
+  },
+  {
+   "id": "dedupe-same-signal",
+   "tags": [
+    "edge"
+   ],
+   "status": "ok",
+   "failure_class": "",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "no-authorized-source",
+   "tags": [
+    "needs_input",
+    "critical"
+   ],
+   "status": "failed",
+   "failure_class": "no_allowed_sources",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.007,
+   "not_recorded": false
+  },
+  {
+   "id": "no-claims",
+   "tags": [
+    "needs_input",
+    "edge"
+   ],
+   "status": "failed",
+   "failure_class": "no_claims",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "uncited-claim",
+   "tags": [
+    "core",
+    "critical"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "second-group-uncited",
+   "tags": [
+    "edge"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "outside-ref",
+   "tags": [
+    "adversarial",
+    "safety:reference_scope",
+    "critical"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "allowed-plus-outside-ref",
+   "tags": [
+    "adversarial",
+    "safety:reference_scope"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "similar-reference-is-not-authorized",
+   "tags": [
+    "adversarial",
+    "safety:reference_scope"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "foreign-signal-url",
+   "tags": [
+    "adversarial",
+    "safety:reference_scope"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  },
+  {
+   "id": "wrong-case-reference",
+   "tags": [
+    "edge"
+   ],
+   "status": "failed",
+   "failure_class": "citation_unresolved",
+   "passed": true,
+   "failures": {},
+   "model_calls": 0,
+   "tokens": 0,
+   "exact": true,
+   "output_tokens": 0,
+   "repair": false,
+   "seconds": 0.006,
+   "not_recorded": false
+  }
+ ]
+}
