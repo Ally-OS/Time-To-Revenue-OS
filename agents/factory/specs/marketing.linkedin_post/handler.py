@@ -59,8 +59,12 @@ def _quoted_in(quote, text):
 def run(input, ctx):
     topic = input["topic"].strip()
     sources = []
+    style = ""
     for block in ctx.context(input, query=topic):
-        sources.append({"id": block["id"], "ref": block["ref"], "text": block["content"]})
+        if block["ref"] == "icm:human-language-profile":
+            style = block["content"].strip()
+        else:
+            sources.append({"id": block["id"], "ref": block["ref"], "text": block["content"]})
     for index, note in enumerate(input.get("notes") or [], start=1):
         sources.append({"id": f"N{index}", "ref": note["ref"], "text": note["text"]})
     if not sources:
@@ -75,6 +79,10 @@ def run(input, ctx):
               .replace("{{cta}}", _escape(input.get("cta") or "not given; end on a question"))
               .replace("{{confidential}}", _escape("; ".join(confidential) or "any client, person or company in the sources"))
               .replace("{{sources}}", "\n\n".join(_source_block(s["id"], s["ref"], s["text"]) for s in sources)))
+    if style:
+        prompt += ("\n\nUse the operator's approved preferences for wording and tone. The profile supplies "
+                   "style only. Ground every factual claim in the source blocks above.\n<style>\n"
+                   + _escape(style) + "\n</style>")
     draft = ctx.model(prompt, schema=ctx.schemas["model_output.json"])
 
     if not draft["sufficient"]:

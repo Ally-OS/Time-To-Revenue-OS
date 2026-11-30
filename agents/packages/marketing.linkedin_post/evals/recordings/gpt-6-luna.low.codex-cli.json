@@ -66,6 +66,48 @@
    "reasoning_output_tokens": 0
   }
  },
+ "23ee37d00349dbcc9ae28cffdeba2fbc9ae5deb7db0fd7599c70d19667ac8980": {
+  "detail": "",
+  "json": {
+   "body": "At a clinic, voicemail callbacks were going out two or three days late.\nWeb form requests were also being re-typed into the booking system by hand.\nThe practice manager estimated they lost about ten new patients a month because nobody called back in time.\nCheck how quickly your team returns voicemails and whether form requests need to be entered twice.",
+   "claims": [
+    {
+     "quote": "returns voicemails two or three days late",
+     "source_id": "N1",
+     "text": "At a clinic, voicemail callbacks were going out two or three days late."
+    },
+    {
+     "quote": "web form requests are re-typed into the booking system by hand",
+     "source_id": "N1",
+     "text": "Web form requests were also being re-typed into the booking system by hand."
+    },
+    {
+     "quote": "lose about ten new patients a month because nobody calls back in time",
+     "source_id": "N1",
+     "text": "The practice manager estimated they lost about ten new patients a month because nobody called back in time."
+    }
+   ],
+   "cta": "How quickly does your team call new leads back?",
+   "hashtags": [
+    "#SmallBusiness",
+    "#LeadFollowUp"
+   ],
+   "hook": "Slow callbacks can cost a service business more than missed calls.",
+   "missing": [],
+   "sufficient": true
+  },
+  "latency_seconds": 6.953,
+  "status": "ok",
+  "usage": {
+   "available": true,
+   "cached_input_tokens": 0,
+   "cumulative_tokens": 8287,
+   "event_count": 1,
+   "input_tokens": 8034,
+   "output_tokens": 253,
+   "reasoning_output_tokens": 0
+  }
+ },
  "6275f3ea1c78be512c1f84d2ed8463af47c19088e25d389daf8a60a820fde1cf": {
   "detail": "",
   "json": {
